@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { isMain } from './facts.ts';
 
 export const MODELS: Record<string, string> = { ChatGPT: 'ChatGPT-6', Claude: 'Claude Sonnet 5.5', Gemini: 'Gemini Helium' };
+/** Моделі, у яких базовий підхід подається файлом (повідомлення завдовге для безкоштовного тарифу вебінтерфейсу). */
+export const FILE_BASELINE = new Set(['ChatGPT']);
 
 const PAGE = String.raw`<!DOCTYPE html>
 <html lang="uk"><head><meta charset="utf-8"><title>N5 – прогони __MODEL__</title>
@@ -28,6 +30,8 @@ const PAGE = String.raw`<!DOCTYPE html>
 <div style="margin-top:8px"><progress id="prog" max="1" value="0"></progress> <span id="progText"></span></div></div>
 <div class="box" id="runBox">
  <div class="big" id="title"></div>
+ <div id="fileMode" class="box" style="display:none;background:#fff8e1;border-color:#e0b84c">Цей прогін подається <b>файлом</b>: натисніть «Завантажити завдання як файл», прикріпіть файл до повідомлення в новому чаті й напишіть рівно: <b>Виконай завдання з прикріпленого файлу.</b><br>
+ Якщо ліміт вкладень вичерпано: <button id="skipFile">Перейти до наступного прогону без файлу</button> – цей прогін залишиться на потім.</div>
  <ol>
   <li>Відкрийте <b>новий чат</b> у __MODEL__.</li>
   <li><button class="primary" id="copy">Скопіювати завдання</button> <span id="copyMsg"></span> – і вставте його в чат (Ctrl+V), надішліть без доповнень.
@@ -37,6 +41,7 @@ const PAGE = String.raw`<!DOCTYPE html>
  </ol>
  <textarea id="answer" placeholder="Вставте сюди всю відповідь моделі (Ctrl+V)"></textarea>
  <div id="check" style="margin:6px 0"></div>
+ <label><input type="checkbox" id="downgrade"> інтерфейс повідомив про ліміт моделі або перейшов на іншу модель</label><br>
  Примітка (необов'язково): <input type="text" id="note" style="width:60%" placeholder="наприклад: помилка мережі, вкладення замість тексту">
  <div style="margin-top:10px"><button class="primary" id="save">Зберегти й перейти до наступного</button> <button id="skipBack">← Попередній</button></div>
 </div>
@@ -52,7 +57,10 @@ const $ = (id) => document.getElementById(id);
 $('model').value = S.model || D.version;
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 $('model').oninput = () => { S.model = $('model').value; save(); };
-let cur = D.order.findIndex((r) => !S.answers[r.key]); if (cur < 0) cur = D.order.length;
+const open = (r) => !S.answers[r.key] || S.answers[r.key].downgrade;
+const firstOpen = () => { const i = D.order.findIndex(open); return i < 0 ? D.order.length : i; };
+const asFile = (r) => D.fileBaseline && r.approach === 'baseline';
+let cur = firstOpen();
 function check(t) {
   if (!t.trim()) return ['', null];
   const hasChanges = /ЗМІНИ/.test(t), hasFiles = /=== *FILE/.test(t), none = /немає/i.test(t);
@@ -61,19 +69,20 @@ function check(t) {
   return ['<span class="warn">Не знайдено рядків «ЗМІНИ» і «=== FILE». Перевірте, що скопійовано всю відповідь (можна зберегти й так).</span>', true];
 }
 function render() {
-  const n = D.order.length, done = Object.keys(S.answers).length;
+  const n = D.order.length, done = D.order.filter((r) => !open(r)).length;
   $('prog').max = n; $('prog').value = done; $('progText').textContent = 'виконано ' + done + ' з ' + n;
   $('runBox').style.display = cur < n ? '' : 'none'; $('doneBox').style.display = done === n ? '' : 'none';
   if (cur < n) {
     const r = D.order[cur], a = S.answers[r.key];
     $('title').textContent = 'Прогін ' + (cur + 1) + ' з ' + n + ': випадок ' + r.case + ', підхід ' + (r.approach === 'baseline' ? 'baseline (базовий)' : 'pipeline (конвеєр)');
     $('answer').value = a ? a.text : ''; $('cont').checked = a ? a.continued : false; $('note').value = a ? a.note : '';
+    $('downgrade').checked = a ? !!a.downgrade : false; $('fileMode').style.display = asFile(r) ? '' : 'none';
     $('copyMsg').textContent = ''; $('check').innerHTML = check($('answer').value)[0]; $('skipBack').disabled = cur === 0;
   }
   const tb = document.querySelector('#log tbody'); tb.innerHTML = '';
   D.order.forEach((r, i) => { const a = S.answers[r.key]; if (!a) return;
     const tr = document.createElement('tr');
-    [i + 1, r.case, r.approach, a.savedAt.replace('T', ' ').slice(0, 16), a.model, a.continued ? 'так' : '', a.note].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+    [i + 1, r.case, r.approach + (a.attached ? ' (файл)' : ''), a.savedAt.replace('T', ' ').slice(0, 16), a.model, a.continued ? 'так' : '', (a.downgrade ? 'ПОВТОРИТИ: ліміт/інша модель. ' : '') + a.note].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
     tr.onclick = () => { cur = i; render(); scrollTo(0, 0); }; tb.append(tr); });
 }
 $('answer').oninput = () => { $('check').innerHTML = check($('answer').value)[0]; };
@@ -93,11 +102,18 @@ $('save').onclick = () => {
   if (!t.trim()) { alert('Вставте відповідь моделі.'); return; }
   if (check(t)[1] === false && !confirm('Схоже, скопійовано лише блок коду, а не всю відповідь. Зберегти все одно?')) return;
   const r = D.order[cur];
+  if ($('downgrade').checked && !confirm('Відповідь отримано не від основної моделі або після попередження про ліміт. Такий прогін доведеться повторити пізніше. Зберегти з позначкою?')) return;
   S.answers[r.key] = { case: r.case, approach: r.approach, n: cur + 1, text: t, continued: $('cont').checked, note: $('note').value,
-    model: $('model').value, savedAt: new Date().toISOString() };
+    downgrade: $('downgrade').checked, attached: asFile(r), model: $('model').value, savedAt: new Date().toISOString() };
   S.model = $('model').value; save();
-  cur = D.order.findIndex((x) => !S.answers[x.key]); if (cur < 0) cur = D.order.length;
+  cur = firstOpen();
   render(); scrollTo(0, 0);
+};
+$('skipFile').onclick = () => {
+  const i = D.order.findIndex((x, k) => k > cur && open(x) && !asFile(x));
+  const j = i >= 0 ? i : D.order.findIndex((x) => open(x) && !asFile(x));
+  if (j < 0) { alert('Прогонів без файлу не залишилося. Продовжіть, коли відновиться ліміт вкладень.'); return; }
+  cur = j; render(); scrollTo(0, 0);
 };
 $('skipBack').onclick = () => { if (cur > 0) { cur--; render(); } };
 $('export').onclick = () => {
@@ -113,7 +129,7 @@ export function buildRunner(root: string, model: string): string {
     .map((l) => l.split(';')).map(([, c, a]) => ({ key: `${c}_${a}`, case: c, approach: a }));
   const prompts: Record<string, string> = {};
   for (const r of order) prompts[r.key] = readFileSync(join(root, 'runs', `${r.key}.txt`), 'utf8');
-  const data = JSON.stringify({ model, version: MODELS[model], order, prompts }).replace(/</g, '\\u003c');
+  const data = JSON.stringify({ model, version: MODELS[model], fileBaseline: FILE_BASELINE.has(model), order, prompts }).replace(/</g, '\\u003c');
   return PAGE.replaceAll('__MODEL__', model).replaceAll('__VERSION__', MODELS[model]).replace('__DATA__', () => data);
 }
 
