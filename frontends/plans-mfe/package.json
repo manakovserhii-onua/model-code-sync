@@ -1,0 +1,3 @@
+{ "name": "plans-mfe", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Підписання й затвердження індивідуальних планів (студент, декан)",
+  "x-technology": "TypeScript, Module Federation" }

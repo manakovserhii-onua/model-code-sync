@@ -1,0 +1,3 @@
+{ "name": "edge", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Віддача статичних ресурсів оболонки й мікрофронтендів",
+  "scripts": { "start": "node src/main.ts" } }

@@ -1,0 +1,3 @@
+{ "name": "gateway", "version": "1.0.0", "private": true, "type": "module",
+  "description": "API-шлюз: автентифікація, маршрутизація запитів до сервісів, журнал змін, ролі",
+  "scripts": { "start": "node src/main.ts" } }

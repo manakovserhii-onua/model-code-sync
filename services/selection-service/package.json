@@ -1,0 +1,3 @@
+{ "name": "selection-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Вибір дисциплін, перевірка норми кредитів, підсумки вибору, статистика",
+  "scripts": { "start": "node src/main.ts" } }

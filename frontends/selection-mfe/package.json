@@ -1,0 +1,3 @@
+{ "name": "selection-mfe", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Перегляд доступних дисциплін і вибір (студент)",
+  "x-technology": "TypeScript, Module Federation" }

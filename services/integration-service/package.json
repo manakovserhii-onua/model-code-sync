@@ -1,0 +1,3 @@
+{ "name": "integration-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Імпорт контингенту й експорт результатів вибору до системи розкладу",
+  "scripts": { "start": "node src/main.ts" } }

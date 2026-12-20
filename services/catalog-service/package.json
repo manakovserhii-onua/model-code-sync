@@ -1,0 +1,3 @@
+{ "name": "catalog-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Каталог вибіркових дисциплін, період вибору, норми кредитів",
+  "scripts": { "start": "node src/main.ts" } }

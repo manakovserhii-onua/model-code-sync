@@ -1,0 +1,3 @@
+{ "name": "plan-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Індивідуальні навчальні плани: формування, підписання, затвердження",
+  "scripts": { "start": "node src/main.ts" } }

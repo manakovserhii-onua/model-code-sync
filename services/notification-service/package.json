@@ -1,0 +1,3 @@
+{ "name": "notification-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Повідомлення й нагадування студентам електронною поштою",
+  "scripts": { "start": "node src/main.ts" } }
