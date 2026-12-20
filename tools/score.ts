@@ -8,29 +8,62 @@
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, rmSync, unlinkSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { makeWork, isModelFile } from './workspace.ts';
+import { makeWork, isModelFile, isCodeFile, listFiles } from './workspace.ts';
 import { diffFacts, type Discrepancy } from './diff-facts.ts';
 import { extractCodeFacts } from './extract-code-facts.ts';
 import { extractModelFacts } from './extract-model-facts.ts';
 import { loadCases, type CaseMeta } from './build-runs.ts';
 import { isMain } from './facts.ts';
 
-export interface Parsed { files: { path: string; content: string }[]; deletes: string[]; ok: boolean }
+export interface Parsed { files: { path: string | null; content: string }[]; deletes: string[]; ok: boolean; mode: 'markers' | 'fallback' | 'none' }
 
-/** Розбір блоків «=== FILE: шлях === … === END ===» і «=== DELETE: шлях ===»; обгортки ``` усередині блоку відкидаються. */
+/**
+ * Розбір блоків «=== FILE: шлях === … === END ===» і «=== DELETE: шлях ===»; обгортки ``` усередині блоку відкидаються.
+ * Резервний режим (якщо позначок немає, наприклад скопійовано лише блок коду): кожен блок ``` або весь текст
+ * вважається повним файлом, шлях визначається за вмістом (див. inferPath).
+ */
 export function parseResponse(text: string): Parsed {
-  const t = text.replace(/\r\n/g, '\n');
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  // позначка з урахуванням змін під час копіювання з чату: «\===», «**», «>», «`»
+  const marker = (l: string) => /^[\s>*`\\]*=== *(FILE|DELETE|END)(?: *: *`?([^\s`\\]+?)`?)? *\\?=== *[`*]*\s*$/.exec(l);
+  const fence = (l: string) => /^\s*```/.test(l);
   const files: Parsed['files'] = [];
-  const re = /^[ \t>*`]*=== FILE: *`?([^\s`]+?)`? *===[ \t`*]*\n([\s\S]*?)\n[ \t>*`]*=== END ===/gm;
-  for (const m of t.matchAll(re)) {
-    let body = m[2].split('\n');
-    while (body.length && /^\s*```/.test(body[0])) body = body.slice(1);
-    while (body.length && /^\s*```\s*$/.test(body[body.length - 1])) body = body.slice(0, -1);
-    files.push({ path: m[1].replace(/^\.?\//, ''), content: body.join('\n') + '\n' });
+  const deletes: string[] = [];
+  const clean = (p: string) => p.replace(/^\.?\//, '');
+  for (let i = 0; i < lines.length; i++) {
+    const m = marker(lines[i]);
+    if (!m) continue;
+    if (m[1] === 'DELETE' && m[2]) { deletes.push(clean(m[2])); continue; }
+    if (m[1] !== 'FILE' || !m[2]) continue;
+    let j = i + 1;
+    while (j < lines.length && lines[j].trim() === '') j++;
+    const body: string[] = [];
+    if (j < lines.length && fence(lines[j])) {
+      for (j = j + 1; j < lines.length && !/^\s*```\s*$/.test(lines[j]); j++) body.push(lines[j]);
+    } else {
+      for (; j < lines.length && !marker(lines[j]); j++) body.push(lines[j]);
+      while (body.length && body[body.length - 1].trim() === '') body.pop();
+    }
+    files.push({ path: clean(m[2]), content: body.join('\n') + '\n' });
+    i = j;
   }
-  const deletes = [...t.matchAll(/^[ \t>*`]*=== DELETE: *`?([^\s`]+?)`? *===/gm)].map((m) => m[1].replace(/^\.?\//, ''));
-  const ok = /##\s*ЗМІНИ/.test(t) || files.length > 0 || deletes.length > 0;
-  return { files, deletes, ok };
+  const t = lines.join('\n');
+  if (files.length || deletes.length) return { files, deletes, ok: true, mode: 'markers' };
+  if (/##\s*\**ЗМІНИ/.test(t) && !/```/.test(t)) return { files, deletes, ok: true, mode: 'markers' };
+  const blocks = [...t.matchAll(/^```[^\n]*\n([\s\S]*?)\n```\s*$/gm)].map((x) => x[1]);
+  for (const blk of blocks.length ? blocks : [t]) files.push({ path: null, content: blk.replace(/\n*$/, '') + '\n' });
+  return { files, deletes, ok: files.length > 0, mode: files.length ? 'fallback' : 'none' };
+}
+
+/** Шлях файлу за вмістом (резервний режим): моделі – за синтаксисом, код – за першим експортованим класом. */
+export function inferPath(work: string, content: string): string | null {
+  if (/^\s*(\/\*[\s\S]*?\*\/\s*)?workspace\s/.test(content)) return 'model/workspace.dsl';
+  if (/^\s*@startuml/m.test(content)) return 'model/domain.puml';
+  if (/^\s*(name:|services:|x-node:|#)/m.test(content) && /\bservices:\s*$/m.test(content)) return 'compose.yml';
+  const cls = /export (?:abstract )?class (\w+)/.exec(content)?.[1];
+  if (!cls) return null;
+  const hits = listFiles(work).filter((f) => f.endsWith(`/${cls}.ts`) && isCodeFile(f));
+  return hits.length === 1 ? hits[0] : null;
 }
 
 const keyOf = (d: Discrepancy) => `${d.category}|${d.key}`;
@@ -43,7 +76,7 @@ function run(cmd: string, args: string[], cwd: string, env: Record<string, strin
 
 export interface RunResult {
   model: string; case: string; approach: string; changed: string; level: string;
-  parsed: boolean; filesWritten: number; ignoredWrites: number; expected: number; resolved: number; unresolved: number;
+  parsed: boolean; parseMode: string; filesWritten: number; ignoredWrites: number; expected: number; resolved: number; unresolved: number;
   introduced: number; exact: boolean; valid: boolean | null; residual: string;
 }
 
@@ -54,9 +87,11 @@ export function scoreOne(root: string, c: CaseMeta & { expected: Discrepancy[] }
     const allowed = (f: string) => (c.update === 'model' ? isModelFile(f) : !isModelFile(f)) && !f.includes('..');
     let written = 0, ignored = 0;
     for (const f of p.files) {
-      if (!allowed(f.path)) { ignored++; continue; }
-      mkdirSync(dirname(join(work, f.path)), { recursive: true });
-      writeFileSync(join(work, f.path), f.content);
+      const path = f.path ?? inferPath(work, f.content);
+      if (!path || !allowed(path)) { ignored++; continue; }
+      if (p.mode === 'fallback' && existsSync(join(work, path)) && readFileSync(join(work, path), 'utf8') === f.content) continue;
+      mkdirSync(dirname(join(work, path)), { recursive: true });
+      writeFileSync(join(work, path), f.content);
       written++;
     }
     for (const f of p.deletes) {
@@ -79,7 +114,7 @@ export function scoreOne(root: string, c: CaseMeta & { expected: Discrepancy[] }
       } else valid = null;
     }
     return {
-      model, case: c.id, approach, changed: c.changed, level: c.level, parsed: p.ok, filesWritten: written, ignoredWrites: ignored,
+      model, case: c.id, approach, changed: c.changed, level: c.level, parsed: p.ok, parseMode: p.mode, filesWritten: written, ignoredWrites: ignored,
       expected: exp.size, resolved, unresolved: exp.size - resolved, introduced, exact: residual.length === 0, valid,
       residual: residual.map(keyOf).join(' / '),
     };

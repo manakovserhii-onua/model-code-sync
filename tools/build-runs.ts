@@ -2,7 +2,7 @@
  * Збирання пакетів прогонів: для кожного випадку – текст для чату в двох варіантах (базовий підхід і конвеєр).
  * Використання: node tools/build-runs.ts [корінь]  → runs/<ВИПАДОК>_baseline.txt, runs/<ВИПАДОК>_pipeline.txt, runs/index.csv
  */
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeWork, listFiles, isModelFile, isCodeFile } from './workspace.ts';
 import { diffFacts } from './diff-facts.ts';
@@ -40,7 +40,7 @@ export function buildPrompts(root: string, c: CaseMeta): { baseline: string; pip
 }
 
 export function loadCases(root: string): CaseMeta[] {
-  return readdirSync(join(root, 'cases')).sort().map((id) => JSON.parse(readFileSync(join(root, 'cases', id, 'case.json'), 'utf8')) as CaseMeta);
+  return readdirSync(join(root, 'cases')).filter((id) => existsSync(join(root, 'cases', id, 'case.json'))).sort().map((id) => JSON.parse(readFileSync(join(root, 'cases', id, 'case.json'), 'utf8')) as CaseMeta);
 }
 
 if (isMain(import.meta.url)) {
