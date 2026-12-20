@@ -1,0 +1,92 @@
+diff --git a/services/selection-service/src/CreditNormChecker.ts b/services/selection-service/src/CreditLimitValidator.ts
+similarity index 92%
+rename from services/selection-service/src/CreditNormChecker.ts
+rename to services/selection-service/src/CreditLimitValidator.ts
+index c30f3ad..f4c5bb8 100644
+--- a/services/selection-service/src/CreditNormChecker.ts
++++ b/services/selection-service/src/CreditLimitValidator.ts
+@@ -1,5 +1,5 @@
+ /** Перевірка норми кредитів (UC07, FR-08): сума кредитів обраних дисциплін має дорівнювати нормі програми. */
+-export class CreditNormChecker {
++export class CreditLimitValidator {
+   check(selectedCredits: number[], norm: number): { ok: boolean; total: number; missing: number } {
+     const total = selectedCredits.reduce((a, b) => a + b, 0);
+     return { ok: Math.abs(total - norm) < 1e-9, total, missing: norm - total };
+diff --git a/services/selection-service/src/SelectionService.ts b/services/selection-service/src/SelectionService.ts
+index ce7e56d..95e1493 100644
+--- a/services/selection-service/src/SelectionService.ts
++++ b/services/selection-service/src/SelectionService.ts
+@@ -2,7 +2,7 @@ import { HttpError } from '@mcs/platform';
+ import type { SelectionRepository } from './SelectionRepository.ts';
+ import type { CatalogClient } from './CatalogClient.ts';
+ import type { NotificationClient } from './NotificationClient.ts';
+-import type { CreditNormChecker } from './CreditNormChecker.ts';
++import type { CreditLimitValidator } from './CreditLimitValidator.ts';
+ import type { ResultsCalculator } from './ResultsCalculator.ts';
+ 
+ /** Додає n робочих днів (без субот і неділь). */
+@@ -23,11 +23,11 @@ export class SelectionService {
+   private repo: SelectionRepository;
+   private catalogs: CatalogClient;
+   private notifications: NotificationClient;
+-  private checker: CreditNormChecker;
++  private checker: CreditLimitValidator;
+   private calculator: ResultsCalculator;
+ 
+   constructor(repo: SelectionRepository, catalogs: CatalogClient, notifications: NotificationClient,
+-    checker: CreditNormChecker, calculator: ResultsCalculator) {
++    checker: CreditLimitValidator, calculator: ResultsCalculator) {
+     this.repo = repo; this.catalogs = catalogs; this.notifications = notifications;
+     this.checker = checker; this.calculator = calculator;
+   }
+diff --git a/services/selection-service/src/main.ts b/services/selection-service/src/main.ts
+index 75913ac..7e2cb99 100644
+--- a/services/selection-service/src/main.ts
++++ b/services/selection-service/src/main.ts
+@@ -2,7 +2,7 @@ import { serve, createPgDb, env } from '@mcs/platform';
+ import { SelectionRepository } from './SelectionRepository.ts';
+ import { CatalogClient } from './CatalogClient.ts';
+ import { NotificationClient } from './NotificationClient.ts';
+-import { CreditNormChecker } from './CreditNormChecker.ts';
++import { CreditLimitValidator } from './CreditLimitValidator.ts';
+ import { ResultsCalculator } from './ResultsCalculator.ts';
+ import { SelectionService } from './SelectionService.ts';
+ import { StatisticsService } from './StatisticsService.ts';
+@@ -10,6 +10,6 @@ import { SelectionController } from './SelectionController.ts';
+ 
+ const repo = new SelectionRepository(createPgDb(env('DATABASE_URL')));
+ const catalogs = new CatalogClient();
+-const selection = new SelectionService(repo, catalogs, new NotificationClient(), new CreditNormChecker(), new ResultsCalculator());
++const selection = new SelectionService(repo, catalogs, new NotificationClient(), new CreditLimitValidator(), new ResultsCalculator());
+ const controller = new SelectionController(selection, new StatisticsService(repo, catalogs));
+ serve(controller.routes(), Number(env('PORT', '8082')));
+diff --git a/tests/selection.test.ts b/tests/selection.test.ts
+index 3e9425c..f99b7be 100644
+--- a/tests/selection.test.ts
++++ b/tests/selection.test.ts
+@@ -1,6 +1,6 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { CreditNormChecker } from '../services/selection-service/src/CreditNormChecker.ts';
++import { CreditLimitValidator } from '../services/selection-service/src/CreditLimitValidator.ts';
+ import { ResultsCalculator } from '../services/selection-service/src/ResultsCalculator.ts';
+ import { SelectionService, addWorkingDays } from '../services/selection-service/src/SelectionService.ts';
+ import { SelectionRepository } from '../services/selection-service/src/SelectionRepository.ts';
+@@ -9,7 +9,7 @@ import type { NotificationClient } from '../services/selection-service/src/Notif
+ import { fakeDb } from './fakes.ts';
+ 
+ test('норма кредитів: сума має дорівнювати нормі (FR-08)', () => {
+-  const c = new CreditNormChecker();
++  const c = new CreditLimitValidator();
+   assert.equal(c.check([5, 5, 4], 14).ok, true);
+   assert.deepEqual(c.check([5, 4], 14), { ok: false, total: 9, missing: 5 });
+ });
+@@ -47,7 +47,7 @@ const published: PublishedCatalog = {
+ function service(db = fakeDb([['FROM student s', [{ id: 5, program_id: 1, year: 3, average_grade: 90, email: 'x@u' }]]])) {
+   const catalogs = { published: async () => published } as unknown as CatalogClient;
+   const notifications = { notifyCancellation: async () => {} } as unknown as NotificationClient;
+-  return { db, s: new SelectionService(new SelectionRepository(db), catalogs, notifications, new CreditNormChecker(), new ResultsCalculator()) };
++  return { db, s: new SelectionService(new SelectionRepository(db), catalogs, notifications, new CreditLimitValidator(), new ResultsCalculator()) };
+ }
+ 
+ test('доступні лише дисципліни курсу студента (FR-06)', async () => {

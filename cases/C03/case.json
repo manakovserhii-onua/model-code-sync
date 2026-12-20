@@ -1,0 +1,30 @@
+{
+  "id": "C03",
+  "changed": "model",
+  "update": "code",
+  "level": "Container",
+  "type": "вилучено залежність",
+  "title": "ReminderScheduler бере активні періоди із selection-service, а не з catalog-service",
+  "expected": [
+    {
+      "category": "container-dependency",
+      "key": "notification-service -> catalog-service [HTTP/JSON]",
+      "code": {
+        "from": "notification-service",
+        "to": "catalog-service",
+        "technology": "HTTP/JSON"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "notification-service/ReminderScheduler -> catalog-service [HTTP/JSON]",
+      "code": {
+        "from": "notification-service/ReminderScheduler",
+        "to": "catalog-service",
+        "technology": "HTTP/JSON"
+      },
+      "model": null
+    }
+  ]
+}

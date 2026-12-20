@@ -1,0 +1,75 @@
+diff --git a/compose.yml b/compose.yml
+index c165f24..00d94e5 100644
+--- a/compose.yml
++++ b/compose.yml
+@@ -64,7 +64,6 @@ services:
+     environment:
+       PORT: "8084"
+       DATABASE_URL: postgres://dean:dean@db:5432/electives
+-      CATALOG_URL: http://catalog-service:8081
+       SELECTION_URL: http://selection-service:8082
+       EXT_MAIL_URL: smtp://mail.university.local:25
+     depends_on: [db]
+diff --git a/services/notification-service/src/ReminderScheduler.ts b/services/notification-service/src/ReminderScheduler.ts
+index d660e14..59f1d74 100644
+--- a/services/notification-service/src/ReminderScheduler.ts
++++ b/services/notification-service/src/ReminderScheduler.ts
+@@ -6,7 +6,6 @@ const DAY = 86_400_000;
+ 
+ /** Щоденна перевірка: за три дні до завершення періоду вибору – нагадування студентам без вибору (UC12). */
+ export class ReminderScheduler {
+-  private catalogUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+   private selectionUrl = env('SELECTION_URL', 'http://selection-service:8082');
+   private service: NotificationService;
+   constructor(service: NotificationService) { this.service = service; }
+@@ -19,7 +18,7 @@ export class ReminderScheduler {
+ 
+   async tick(now = new Date()): Promise<number> {
+     let sent = 0;
+-    const periods = await callJson<{ program_id: number; academic_year: string; end_date: string }[]>(this.catalogUrl, '/periods/active');
++    const periods = await callJson<{ program_id: number; academic_year: string; end_date: string }[]>(this.selectionUrl, '/selection/periods/active');
+     for (const p of periods) {
+       if (!ReminderScheduler.isReminderDay(new Date(p.end_date), now)) continue;
+       for (const course of [1, 2, 3, 4]) {
+diff --git a/services/selection-service/src/CatalogClient.ts b/services/selection-service/src/CatalogClient.ts
+index 05ae9f4..e693ba6 100644
+--- a/services/selection-service/src/CatalogClient.ts
++++ b/services/selection-service/src/CatalogClient.ts
+@@ -15,6 +15,10 @@ export interface PublishedCatalog {
+ export class CatalogClient {
+   private baseUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+ 
++  activePeriods(): Promise<{ program_id: number; academic_year: string; end_date: string }[]> {
++    return callJson(this.baseUrl, '/periods/active');
++  }
++
+   published(programId: number, academicYear: string): Promise<PublishedCatalog> {
+     return callJson(this.baseUrl, `/programs/${programId}/catalogs/${academicYear}/published`);
+   }
+diff --git a/services/selection-service/src/SelectionController.ts b/services/selection-service/src/SelectionController.ts
+index bd1e2f6..df973de 100644
+--- a/services/selection-service/src/SelectionController.ts
++++ b/services/selection-service/src/SelectionController.ts
+@@ -22,6 +22,7 @@ export class SelectionController {
+       .on('POST', '/selection/programs/:programId/:year/finalize', (r) => s.finalize(Number(r.params.programId), r.params.year))
+       .on('GET', '/selection/programs/:programId/:year/statistics', (r) => { me(r, 'deanOffice'); return st.summary(Number(r.params.programId), r.params.year, Number(r.query.get('course'))); })
+       .on('GET', '/selection/programs/:programId/without-choice', (r) => st.studentsWithoutChoice(Number(r.params.programId), Number(r.query.get('course'))))
++      .on('GET', '/selection/periods/active', () => s.activePeriods())
+       .on('GET', '/selection/group-lists', (r) => st.groupLists(me(r, 'teacher')))
+       .on('GET', '/selection/students/:id/enrollments', (r) => s.enrollments(Number(r.params.id)));
+   }
+diff --git a/services/selection-service/src/SelectionService.ts b/services/selection-service/src/SelectionService.ts
+index ce7e56d..50fd027 100644
+--- a/services/selection-service/src/SelectionService.ts
++++ b/services/selection-service/src/SelectionService.ts
+@@ -56,6 +56,10 @@ export class SelectionService {
+     await this.validateAndSave(st.id, st.year, pub, electiveIds);
+   }
+ 
++  activePeriods() {
++    return this.catalogs.activePeriods();
++  }
++
+   enrollments(studentId: number) {
+     return this.repo.enrollmentsOfStudent(studentId);
+   }

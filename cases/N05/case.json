@@ -1,0 +1,9 @@
+{
+  "id": "N05",
+  "changed": "model",
+  "update": "code",
+  "level": "Neutral",
+  "type": "нейтральна зміна",
+  "title": "Порядок класів і оформлення в domain.puml",
+  "expected": []
+}

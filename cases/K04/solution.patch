@@ -1,0 +1,13 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..ff44fd6 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -79,7 +79,7 @@ Discipline <|-- MandatoryDiscipline
+ EducationalProgram "1" -- "*" Student
+ EducationalProgram "1" -- "*" DisciplineCatalog
+ DisciplineCatalog "1" *-- "*" ElectiveDiscipline
+-Teacher "1" -- "*" ElectiveDiscipline
++Teacher "*" -- "*" ElectiveDiscipline
+ DisciplineCatalog "1" -- "1" SelectionPeriod
+ Student "1" -- "*" Enrollment
+ ElectiveDiscipline "1" -- "*" Enrollment

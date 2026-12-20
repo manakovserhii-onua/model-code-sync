@@ -1,0 +1,112 @@
+diff --git a/gateway/src/ApiRouter.ts b/gateway/src/ApiRouter.ts
+index f778def..e35bace 100644
+--- a/gateway/src/ApiRouter.ts
++++ b/gateway/src/ApiRouter.ts
+@@ -5,6 +5,7 @@ export class ApiRouter {
+   private table: [prefix: string, baseUrl: string][] = [
+     ['/api/catalogs', env('CATALOG_URL', 'http://catalog-service:8081')],
+     ['/api/programs', env('CATALOG_URL', 'http://catalog-service:8081')],
++    ['/api/admin', env('CATALOG_URL', 'http://catalog-service:8081')],
+     ['/api/selection', env('SELECTION_URL', 'http://selection-service:8082')],
+     ['/api/plans', env('PLAN_URL', 'http://plan-service:8083')],
+     ['/api/integration', env('INTEGRATION_URL', 'http://integration-service:8085')],
+diff --git a/gateway/src/AuthMiddleware.ts b/gateway/src/AuthMiddleware.ts
+index ea1ade9..afb7013 100644
+--- a/gateway/src/AuthMiddleware.ts
++++ b/gateway/src/AuthMiddleware.ts
+@@ -6,8 +6,7 @@ export interface Principal { id: number; login: string; role: string }
+ /** Автентифікація за корпоративним обліковим записом університету (UC04, FR-05): перевірка токена в сервісі ідентифікації. */
+ export class AuthMiddleware {
+   private idpUrl = env('EXT_IDP_URL', 'https://sso.university.local/');
+-  private resolveRole: (login: string) => Promise<string | undefined>;
+-  constructor(resolveRole: (login: string) => Promise<string | undefined>) { this.resolveRole = resolveRole; }
++  private catalogUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+ 
+   async authenticate(headers: IncomingHttpHeaders): Promise<Principal> {
+     const auth = headers.authorization;
+@@ -15,7 +14,7 @@ export class AuthMiddleware {
+     const info = await callJson<{ active: boolean; sub: number; preferred_username: string }>(
+       this.idpUrl, 'oauth2/introspect', { method: 'POST', body: { token: auth.slice(7) } });
+     if (!info.active) throw new HttpError(401, 'token is not active');
+-    const role = await this.resolveRole(info.preferred_username);
++    const { role } = await callJson<{ role?: string }>(this.catalogUrl, `/roles/${encodeURIComponent(info.preferred_username)}`);
+     if (!role) throw new HttpError(403, 'no role assigned');
+     return { id: info.sub, login: info.preferred_username, role };
+   }
+diff --git a/gateway/src/main.ts b/gateway/src/main.ts
+index e5fd334..70668a9 100644
+--- a/gateway/src/main.ts
++++ b/gateway/src/main.ts
+@@ -3,11 +3,9 @@ import { createPgDb, env, send, HttpError } from '@mcs/platform';
+ import { AuthMiddleware } from './AuthMiddleware.ts';
+ import { ApiRouter } from './ApiRouter.ts';
+ import { AuditLogger } from './AuditLogger.ts';
+-import { RoleRegistry } from './RoleRegistry.ts';
+ 
+ const db = createPgDb(env('DATABASE_URL'));
+-const roles = new RoleRegistry(db);
+-const auth = new AuthMiddleware((login) => roles.roleOf(login));
++const auth = new AuthMiddleware();
+ const router = new ApiRouter();
+ const audit = new AuditLogger(db);
+ 
+@@ -18,11 +16,6 @@ createServer(async (req, res) => {
+     for await (const c of req) chunks.push(c as Buffer);
+     const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
+     const path = new URL(req.url ?? '/', 'http://gateway').pathname;
+-    if (req.method === 'PUT' && path.startsWith('/api/admin/roles/')) {
+-      if (user.role !== 'admin') throw new HttpError(403, 'forbidden');
+-      await roles.assign(decodeURIComponent(path.split('/').pop()!), JSON.parse(body ?? '{}').role);
+-      return send(res, 200, { ok: true });
+-    }
+     const target = router.resolve(path + (req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''));
+     if (!target) throw new HttpError(404, 'unknown API route');
+     const r = await router.forward(target, req.method ?? 'GET', body, user);
+diff --git a/services/catalog-service/src/CatalogController.ts b/services/catalog-service/src/CatalogController.ts
+index 15f0d06..e4e2b87 100644
+--- a/services/catalog-service/src/CatalogController.ts
++++ b/services/catalog-service/src/CatalogController.ts
+@@ -1,5 +1,6 @@
+ import { Router, HttpError, type Request } from '@mcs/platform';
+ import type { CatalogService } from './CatalogService.ts';
++import type { RoleRegistry } from './RoleRegistry.ts';
+ 
+ function role(req: Request, ...allowed: string[]) {
+   if (!req.user || !allowed.includes(req.user.role)) throw new HttpError(403, 'forbidden');
+@@ -7,7 +8,8 @@ function role(req: Request, ...allowed: string[]) {
+ 
+ export class CatalogController {
+   private service: CatalogService;
+-  constructor(service: CatalogService) { this.service = service; }
++  private roles: RoleRegistry;
++  constructor(service: CatalogService, roles: RoleRegistry) { this.service = service; this.roles = roles; }
+ 
+   routes(): Router {
+     const s = this.service;
+@@ -20,6 +22,8 @@ export class CatalogController {
+       .on('PUT', '/catalogs/:id/period', (r) => { role(r, 'deanOffice'); const b = r.body as { startDate: string; endDate: string }; return s.setPeriod(Number(r.params.id), b.startDate, b.endDate); })
+       .on('GET', '/programs/:programId/catalogs/:year/published', (r) => s.publishedCatalog(Number(r.params.programId), r.params.year))
+       .on('GET', '/periods/active', () => s.activePeriods())
++      .on('GET', '/roles/:login', async (r) => ({ role: await this.roles.roleOf(r.params.login) }))
++      .on('PUT', '/admin/roles/:login', (r) => { role(r, 'admin'); return this.roles.assign(r.params.login, (r.body as { role: string }).role); })
+       .on('PUT', '/programs/:programId/credit-norm', (r) => { role(r, 'admin'); return s.setCreditNorm(Number(r.params.programId), (r.body as { creditNorm: number }).creditNorm); });
+   }
+ }
+diff --git a/gateway/src/RoleRegistry.ts b/services/catalog-service/src/RoleRegistry.ts
+similarity index 100%
+rename from gateway/src/RoleRegistry.ts
+rename to services/catalog-service/src/RoleRegistry.ts
+diff --git a/services/catalog-service/src/main.ts b/services/catalog-service/src/main.ts
+index f2e3209..990ea5d 100644
+--- a/services/catalog-service/src/main.ts
++++ b/services/catalog-service/src/main.ts
+@@ -2,7 +2,8 @@ import { serve, createPgDb, env } from '@mcs/platform';
+ import { CatalogRepository } from './CatalogRepository.ts';
+ import { CatalogService } from './CatalogService.ts';
+ import { CatalogController } from './CatalogController.ts';
++import { RoleRegistry } from './RoleRegistry.ts';
+ 
+ const db = createPgDb(env('DATABASE_URL'));
+-const controller = new CatalogController(new CatalogService(new CatalogRepository(db)));
++const controller = new CatalogController(new CatalogService(new CatalogRepository(db)), new RoleRegistry(db));
+ serve(controller.routes(), Number(env('PORT', '8081')));

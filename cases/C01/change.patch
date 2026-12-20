@@ -1,0 +1,50 @@
+diff --git a/compose.yml b/compose.yml
+index c165f24..b1e7c93 100644
+--- a/compose.yml
++++ b/compose.yml
+@@ -66,7 +66,7 @@ services:
+       DATABASE_URL: postgres://dean:dean@db:5432/electives
+       CATALOG_URL: http://catalog-service:8081
+       SELECTION_URL: http://selection-service:8082
+-      EXT_MAIL_URL: smtp://mail.university.local:25
++      EXT_MAIL_URL: https://mail-api.university.local/v1/
+     depends_on: [db]
+     labels: { c4.technology: "Node.js, TypeScript" }
+   integration-service:
+diff --git a/services/notification-service/src/MailSender.ts b/services/notification-service/src/MailSender.ts
+index c795447..c8cfc7e 100644
+--- a/services/notification-service/src/MailSender.ts
++++ b/services/notification-service/src/MailSender.ts
+@@ -1,24 +1,16 @@
+-import { connect } from 'node:net';
+ import { env } from '@mcs/platform';
+ 
+-/** Надсилання листів через поштовий сервер університету (SMTP, без автентифікації у внутрішній мережі). */
++/** Надсилання листів через HTTP API поштового сервісу університету. */
+ export class MailSender {
+-  private url = new URL(env('EXT_MAIL_URL', 'smtp://mail.university.local:25'));
++  private url = env('EXT_MAIL_URL', 'https://mail-api.university.local/v1/');
+   private from = env('MAIL_FROM', 'electives@university.local');
+ 
+-  send(to: string, subject: string, text: string): Promise<void> {
+-    const lines = [`HELO electives`, `MAIL FROM:<${this.from}>`, `RCPT TO:<${to}>`, 'DATA',
+-      `Subject: ${subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n.`, 'QUIT'];
+-    return new Promise((resolve, reject) => {
+-      const sock = connect(Number(this.url.port || 25), this.url.hostname);
+-      let i = 0;
+-      sock.setEncoding('utf8');
+-      sock.on('data', (chunk: string) => {
+-        if (/^[45]\d\d/m.test(chunk)) { sock.destroy(); reject(new Error(chunk.trim())); return; }
+-        if (i < lines.length) sock.write(lines[i++] + '\r\n'); else sock.end();
+-      });
+-      sock.on('end', () => resolve());
+-      sock.on('error', reject);
++  async send(to: string, subject: string, text: string): Promise<void> {
++    const res = await fetch(new URL('messages', this.url), {
++      method: 'POST',
++      headers: { 'content-type': 'application/json', authorization: `Bearer ${env('MAIL_API_TOKEN', '')}` },
++      body: JSON.stringify({ from: this.from, to: [to], subject, text }),
+     });
++    if (!res.ok) throw new Error(`mail API answered HTTP ${res.status}`);
+   }
+ }

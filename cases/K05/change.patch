@@ -1,0 +1,30 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..ae6ff0d 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -24,7 +24,7 @@ CREATE TABLE individual_study_plan (id serial PRIMARY KEY, student_id int NOT NU
+ CREATE TABLE plan_discipline (plan_id int REFERENCES individual_study_plan ON DELETE CASCADE, discipline_id int NOT NULL,
+   PRIMARY KEY (plan_id, discipline_id));
+ CREATE TABLE notification (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, type text NOT NULL, text text NOT NULL,
+-  sent_at timestamptz NOT NULL);
++  sent_at timestamptz NOT NULL, elective_id int REFERENCES elective_discipline);
+ CREATE TABLE audit_record (id serial PRIMARY KEY, user_id int NOT NULL REFERENCES app_user, time timestamptz NOT NULL,
+   action text NOT NULL, entity text NOT NULL);
+ CREATE INDEX ON enrollment (student_id);
+diff --git a/packages/domain/src/Notification.ts b/packages/domain/src/Notification.ts
+index 2c3b5a7..2769557 100644
+--- a/packages/domain/src/Notification.ts
++++ b/packages/domain/src/Notification.ts
+@@ -1,3 +1,5 @@
++import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
++
+ export type NotificationType = 'reminder' | 'cancellation' | 'reselection';
+ 
+ /** Повідомлення студенту (FR-12, FR-15). */
+@@ -6,4 +8,6 @@ export class Notification {
+   type!: NotificationType;
+   text!: string;
+   sentAt!: Date;
++  /** @inverse * */
++  discipline!: ElectiveDiscipline | null;
+ }

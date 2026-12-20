@@ -1,0 +1,50 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..ba5f4bf 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -16,7 +16,7 @@ CREATE TABLE elective_discipline (id int PRIMARY KEY DEFAULT nextval('mandatory_
+   year int NOT NULL, status text NOT NULL DEFAULT 'offered', teacher_id int NOT NULL REFERENCES teacher);
+ CREATE TABLE elective_program (elective_id int REFERENCES elective_discipline ON DELETE CASCADE,
+   program_id int REFERENCES educational_program, PRIMARY KEY (elective_id, program_id));
+-CREATE TABLE study_group (id serial PRIMARY KEY, elective_id int NOT NULL REFERENCES elective_discipline ON DELETE CASCADE, number text NOT NULL);
++CREATE TABLE study_group (id serial PRIMARY KEY, elective_id int NOT NULL REFERENCES elective_discipline ON DELETE CASCADE, number int NOT NULL);
+ CREATE TABLE enrollment (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, elective_id int NOT NULL REFERENCES elective_discipline,
+   status text NOT NULL, enrolled_at timestamptz NOT NULL, group_id int REFERENCES study_group);
+ CREATE TABLE individual_study_plan (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, academic_year text NOT NULL,
+diff --git a/packages/domain/src/StudyGroup.ts b/packages/domain/src/StudyGroup.ts
+index 52300a8..abe0b00 100644
+--- a/packages/domain/src/StudyGroup.ts
++++ b/packages/domain/src/StudyGroup.ts
+@@ -1,5 +1,5 @@
+ /** Академічна група вибіркової дисципліни (FR-18). */
+ export class StudyGroup {
+   id!: number;
+-  number!: string;
++  number!: number;
+ }
+diff --git a/services/integration-service/src/IntegrationRepository.ts b/services/integration-service/src/IntegrationRepository.ts
+index 8f98f12..ddc795a 100644
+--- a/services/integration-service/src/IntegrationRepository.ts
++++ b/services/integration-service/src/IntegrationRepository.ts
+@@ -15,7 +15,7 @@ export class IntegrationRepository {
+        ON CONFLICT (id) DO UPDATE SET program_id = $2, year = $3, average_grade = $4`, [s.id, s.programId, s.year, s.averageGrade]);
+   }
+ 
+-  acceptedEnrollments(academicYear: string): Promise<{ student_login: string; elective_title: string; semester: number; group_number: string | null }[]> {
++  acceptedEnrollments(academicYear: string): Promise<{ student_login: string; elective_title: string; semester: number; group_number: number | null }[]> {
+     return this.db.query(
+       `SELECT u.login AS student_login, d.title AS elective_title, d.semester, g.number AS group_number
+          FROM enrollment e JOIN app_user u ON u.id = e.student_id JOIN elective_discipline d ON d.id = e.elective_id
+diff --git a/services/selection-service/src/SelectionRepository.ts b/services/selection-service/src/SelectionRepository.ts
+index 79fde8c..841baec 100644
+--- a/services/selection-service/src/SelectionRepository.ts
++++ b/services/selection-service/src/SelectionRepository.ts
+@@ -51,7 +51,7 @@ export class SelectionRepository {
+       [programId, year]);
+   }
+ 
+-  groupLists(teacherId: number): Promise<{ elective_id: number; group_number: string | null; student_id: number; full_name: string }[]> {
++  groupLists(teacherId: number): Promise<{ elective_id: number; group_number: number | null; student_id: number; full_name: string }[]> {
+     return this.db.query(
+       `SELECT e.elective_id, g.number AS group_number, e.student_id, u.full_name FROM enrollment e
+          JOIN elective_discipline d ON d.id = e.elective_id JOIN app_user u ON u.id = e.student_id

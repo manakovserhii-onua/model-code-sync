@@ -1,0 +1,70 @@
+{
+  "id": "K03",
+  "changed": "code",
+  "update": "model",
+  "level": "Class",
+  "type": "клас перейменовано",
+  "title": "StudyGroup → ElectiveGroup",
+  "expected": [
+    {
+      "category": "class",
+      "key": "ElectiveGroup",
+      "code": "ElectiveGroup",
+      "model": null
+    },
+    {
+      "category": "class",
+      "key": "StudyGroup",
+      "code": null,
+      "model": "StudyGroup"
+    },
+    {
+      "category": "association",
+      "key": "ElectiveDiscipline -- ElectiveGroup",
+      "code": {
+        "a": "ElectiveDiscipline",
+        "multA": "1",
+        "b": "ElectiveGroup",
+        "multB": "*",
+        "kind": "association"
+      },
+      "model": null
+    },
+    {
+      "category": "association",
+      "key": "ElectiveGroup -- Enrollment",
+      "code": {
+        "a": "ElectiveGroup",
+        "multA": "0..1",
+        "b": "Enrollment",
+        "multB": "*",
+        "kind": "association"
+      },
+      "model": null
+    },
+    {
+      "category": "association",
+      "key": "ElectiveDiscipline -- StudyGroup",
+      "code": null,
+      "model": {
+        "a": "ElectiveDiscipline",
+        "multA": "1",
+        "b": "StudyGroup",
+        "multB": "*",
+        "kind": "association"
+      }
+    },
+    {
+      "category": "association",
+      "key": "Enrollment -- StudyGroup",
+      "code": null,
+      "model": {
+        "a": "Enrollment",
+        "multA": "*",
+        "b": "StudyGroup",
+        "multB": "0..1",
+        "kind": "association"
+      }
+    }
+  ]
+}

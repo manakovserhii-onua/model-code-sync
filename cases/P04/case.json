@@ -1,0 +1,68 @@
+{
+  "id": "P04",
+  "changed": "model",
+  "update": "code",
+  "level": "Component",
+  "type": "компонент перейменовано",
+  "title": "MailSender → EmailGateway",
+  "expected": [
+    {
+      "category": "component",
+      "key": "notification-service/MailSender",
+      "code": {
+        "container": "notification-service",
+        "name": "MailSender"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "notification-service/EmailGateway",
+      "code": null,
+      "model": {
+        "container": "notification-service",
+        "name": "EmailGateway"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "notification-service/MailSender -> mail [SMTP]",
+      "code": {
+        "from": "notification-service/MailSender",
+        "to": "mail",
+        "technology": "SMTP"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "notification-service/NotificationService -> notification-service/MailSender []",
+      "code": {
+        "from": "notification-service/NotificationService",
+        "to": "notification-service/MailSender",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "notification-service/EmailGateway -> mail [SMTP]",
+      "code": null,
+      "model": {
+        "from": "notification-service/EmailGateway",
+        "to": "mail",
+        "technology": "SMTP"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "notification-service/NotificationService -> notification-service/EmailGateway []",
+      "code": null,
+      "model": {
+        "from": "notification-service/NotificationService",
+        "to": "notification-service/EmailGateway",
+        "technology": ""
+      }
+    }
+  ]
+}

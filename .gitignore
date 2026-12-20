@@ -1,5 +1,8 @@
 node_modules/
 facts/
+responses/_oracle/
+responses/_empty/
+results/runs__*.csv
 vendor/
 *.jar
 ~$*

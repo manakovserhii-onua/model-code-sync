@@ -1,0 +1,49 @@
+{
+  "id": "P03",
+  "changed": "model",
+  "update": "code",
+  "level": "Component",
+  "type": "компонент вилучено",
+  "title": "StatisticsService об'єднано з SelectionService",
+  "expected": [
+    {
+      "category": "component",
+      "key": "selection-service/StatisticsService",
+      "code": {
+        "container": "selection-service",
+        "name": "StatisticsService"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/SelectionController -> selection-service/StatisticsService []",
+      "code": {
+        "from": "selection-service/SelectionController",
+        "to": "selection-service/StatisticsService",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/StatisticsService -> selection-service/CatalogClient []",
+      "code": {
+        "from": "selection-service/StatisticsService",
+        "to": "selection-service/CatalogClient",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/StatisticsService -> selection-service/SelectionRepository []",
+      "code": {
+        "from": "selection-service/StatisticsService",
+        "to": "selection-service/SelectionRepository",
+        "technology": ""
+      },
+      "model": null
+    }
+  ]
+}

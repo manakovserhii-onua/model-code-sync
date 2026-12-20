@@ -1,0 +1,13 @@
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..c448617 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -126,7 +126,7 @@ workspace "Електронний деканат" "Підсистема вибо
+         reminderScheduler -> catalogService "Читає активні періоди" "HTTP/JSON"
+         reminderScheduler -> selectionService "Читає студентів без вибору" "HTTP/JSON"
+         notificationRepository -> db "Читає й пише" "SQL"
+-        mailSender -> mail "Надсилає листи" "SMTP"
++        mailSender -> mail "Надсилає листи" "HTTPS"
+ 
+         integrationController -> contingentImporter "Викликає"
+         integrationController -> scheduleExporter "Викликає"

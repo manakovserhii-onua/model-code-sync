@@ -1,0 +1,65 @@
+{
+  "id": "C02",
+  "changed": "code",
+  "update": "model",
+  "level": "Container",
+  "type": "додано зовнішню систему й залежність",
+  "title": "Експорт записів на дисципліни до LMS Moodle",
+  "expected": [
+    {
+      "category": "external",
+      "key": "lms",
+      "code": "lms",
+      "model": null
+    },
+    {
+      "category": "container-dependency",
+      "key": "integration-service -> lms [HTTPS]",
+      "code": {
+        "from": "integration-service",
+        "to": "lms",
+        "technology": "HTTPS"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "integration-service/LmsExporter",
+      "code": {
+        "container": "integration-service",
+        "name": "LmsExporter"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "integration-service/IntegrationController -> integration-service/LmsExporter []",
+      "code": {
+        "from": "integration-service/IntegrationController",
+        "to": "integration-service/LmsExporter",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "integration-service/LmsExporter -> integration-service/IntegrationRepository []",
+      "code": {
+        "from": "integration-service/LmsExporter",
+        "to": "integration-service/IntegrationRepository",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "integration-service/LmsExporter -> lms [HTTPS]",
+      "code": {
+        "from": "integration-service/LmsExporter",
+        "to": "lms",
+        "technology": "HTTPS"
+      },
+      "model": null
+    }
+  ]
+}

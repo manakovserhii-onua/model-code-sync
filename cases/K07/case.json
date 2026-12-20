@@ -1,0 +1,19 @@
+{
+  "id": "K07",
+  "changed": "model",
+  "update": "code",
+  "level": "Class",
+  "type": "атрибут вилучено",
+  "title": "Teacher.position",
+  "expected": [
+    {
+      "category": "attribute",
+      "key": "Teacher.position",
+      "code": {
+        "name": "position",
+        "type": "string"
+      },
+      "model": null
+    }
+  ]
+}

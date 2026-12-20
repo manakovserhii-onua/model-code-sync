@@ -1,0 +1,22 @@
+{
+  "id": "K08",
+  "changed": "model",
+  "update": "code",
+  "level": "Class",
+  "type": "змінено тип атрибута",
+  "title": "Student.averageGrade : number → number [0..1]",
+  "expected": [
+    {
+      "category": "attribute",
+      "key": "Student.averageGrade",
+      "code": {
+        "name": "averageGrade",
+        "type": "number"
+      },
+      "model": {
+        "name": "averageGrade",
+        "type": "number [0..1]"
+      }
+    }
+  ]
+}

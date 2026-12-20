@@ -1,0 +1,13 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..a13d316 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -32,7 +32,7 @@ class "КаталогДисциплін" as DisciplineCatalog {
+ }
+ abstract class "НавчальнаДисципліна" as Discipline {
+   title : string
+-  ectsCredits : number
++  credits : number
+   semester : number
+ }
+ class "ОбовʼязковаДисципліна" as MandatoryDiscipline

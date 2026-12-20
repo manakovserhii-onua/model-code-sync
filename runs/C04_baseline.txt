@@ -1,0 +1,2290 @@
+Ти – архітектор програмного забезпечення. Система «Підсистема вибору вибіркових дисциплін» має два узгоджені подання: моделі (C4 і класи UML) і код (TypeScript). Їхню відповідність задають правила нижче.
+
+Після останньої синхронізації розробники змінили моделі. Код відтоді не змінювали, тому вони можуть більше не відповідати одне одному.
+
+Завдання:
+1. Порівняй моделі й код за правилами відповідності та знайди всі розбіжності, спричинені зміною.
+2. Онови код так, щоб вони знову відповідали моделям. Змінений артефакт (моделі) правильний – його не змінюй.
+3. Вноси мінімальні правки й не змінюй того, що не стосується розбіжностей. Код має компілюватися (TypeScript, strict), тести мають проходити, моделі мають бути синтаксично правильними (Structurizr DSL, PlantUML).
+4. Якщо зміна не порушила відповідності, нічого не змінюй.
+
+Формат відповіді (суворо):
+## ЗМІНИ
+- одна розбіжність на рядок: рівень (контейнер / компонент / клас), елемент, що саме змінилося; або «немає»
+## ФАЙЛИ
+=== FILE: <шлях> ===
+<повний новий вміст файлу>
+=== END ===
+Повтори блок для кожного зміненого або нового файлу; для вилучення файлу напиши рядок `=== DELETE: <шлях> ===`.
+Не виводь файли, які не змінюються. Не скорочуй вміст файлів і не пропускай рядки («...»).
+
+## Правила відповідності
+Моделі:
+- model/workspace.dsl – модель C4 (Structurizr DSL): люди, зовнішні системи, контейнери, компоненти, зв'язки, представлення;
+- model/domain.puml – модель класів (PlantUML); псевдонім класу (`class "Назва" as Псевдонім`) дорівнює імені класу в коді.
+
+Відповідність елементів моделі й коду:
+- контейнер – сервіс у compose.yml (технологія – мітка `c4.technology`) або тека frontends/<ім'я> (технологія – поле `x-technology` у package.json); ім'я контейнера в моделі дорівнює імені сервісу чи теки;
+- зовнішня система – змінна середовища `EXT_<ID>_URL`; ідентифікатор елемента в DSL дорівнює `<id>` малими літерами;
+- компонент – клас у файлі <контейнер>/src/<Клас>.ts (крім main.ts); ім'я компонента в моделі дорівнює імені класу;
+- залежність компонентів – відносний імпорт іншого компонента того самого контейнера (зокрема `import type`); виклик `env('X_URL')` – залежність від контейнера чи зовнішньої системи за адресою змінної (значення в compose.yml або аргумент за замовчуванням); імпорт типу `Db` з '@mcs/platform' – залежність від контейнера db (SQL);
+- залежності фронтендів: frontends/shell/src/remotes.ts (`container: '...'`) – Module Federation; config.ts (`GATEWAY_URL`) – HTTP/JSON до gateway;
+- технологія зв'язку визначається схемою адреси: http – "HTTP/JSON", https – "HTTPS", smtp – "SMTP", postgres – "SQL"; зв'язки між компонентами одного контейнера – без технології;
+- залежності між контейнерами в моделі – явні зв'язки контейнерів разом із зв'язками компонентів, піднесеними до рівня контейнерів; люди та їхні зв'язки з кодом не порівнюються;
+- клас – клас у packages/domain/src (абстрактний – `abstract class`); атрибути – властивості, крім `id`; тип `T | null` у коді відповідає `T [0..1]` у моделі;
+- асоціація – властивість типу доменного класу: `T` – кратність 1, `T | null` – 0..1, `T[]` – *; кратність протилежного кінця задає протилежна властивість або тег JSDoc `@inverse <кратність>`; тег `@composition` – композиція (ціле – клас, що містить властивість);
+- узагальнення – `extends`.
+
+## Файли проєкту (поточний стан)
+=== FILE: model/domain.puml ===
+@startuml domain
+' Модель класів підсистеми вибору вибіркових дисциплін (v1.0).
+' Класи й зв'язки – еталон статті N1 (v1.0) з типами атрибутів; псевдонім класу = ім'я класу в packages/domain/src.
+' Технічний ідентифікатор id не моделюється. «T [0..1]» відповідає типу «T | null» у коді.
+skinparam defaultFontName DejaVu Sans
+skinparam shadowing false
+hide circle
+hide methods
+hide empty members
+skinparam classAttributeIconSize 0
+
+class "Користувач" as User {
+  login : string
+  fullName : string
+  role : UserRole
+  email : string
+}
+class "Студент" as Student {
+  year : number
+  averageGrade : number
+}
+class "Викладач" as Teacher {
+  position : string
+}
+class "ОсвітняПрограма" as EducationalProgram {
+  title : string
+  creditNorm : number
+}
+class "КаталогДисциплін" as DisciplineCatalog {
+  academicYear : string
+  status : CatalogStatus
+}
+abstract class "НавчальнаДисципліна" as Discipline {
+  title : string
+  ectsCredits : number
+  semester : number
+}
+class "ОбовʼязковаДисципліна" as MandatoryDiscipline
+class "ВибірковаДисципліна" as ElectiveDiscipline {
+  description : string
+  minStudents : number
+  maxStudents : number
+  year : number
+  status : ElectiveStatus
+}
+class "ПеріодВибору" as SelectionPeriod {
+  startDate : Date
+  endDate : Date
+}
+class "ЗаписНаДисципліну" as Enrollment {
+  enrolledAt : Date
+  status : EnrollmentStatus
+}
+class "Група" as StudyGroup {
+  number : string
+}
+class "ІндивідуальнийНавчальнийПлан" as IndividualStudyPlan {
+  academicYear : string
+  status : PlanStatus
+  signedAt : Date [0..1]
+  approvedAt : Date [0..1]
+}
+class "Повідомлення" as Notification {
+  type : NotificationType
+  text : string
+  sentAt : Date
+}
+class "ЗаписЖурналу" as AuditRecord {
+  time : Date
+  action : string
+  entity : string
+}
+
+User <|-- Student
+User <|-- Teacher
+Discipline <|-- ElectiveDiscipline
+Discipline <|-- MandatoryDiscipline
+
+EducationalProgram "1" -- "*" Student
+EducationalProgram "1" -- "*" DisciplineCatalog
+DisciplineCatalog "1" *-- "*" ElectiveDiscipline
+Teacher "1" -- "*" ElectiveDiscipline
+DisciplineCatalog "1" -- "1" SelectionPeriod
+Student "1" -- "*" Enrollment
+ElectiveDiscipline "1" -- "*" Enrollment
+ElectiveDiscipline "1" -- "*" StudyGroup
+StudyGroup "0..1" -- "*" Enrollment
+Student "1" -- "*" IndividualStudyPlan
+IndividualStudyPlan "*" -- "*" Discipline
+User "1" -- "*" AuditRecord
+Student "1" -- "*" Notification
+ElectiveDiscipline "*" -- "*" EducationalProgram
+@enduml
+=== END ===
+
+=== FILE: model/workspace.dsl ===
+/*
+ * Модель C4 підсистеми вибору вибіркових дисциплін «Електронного деканату» (v1.0).
+ * Відповідність коду: контейнер = сервіс у compose.yml або тека frontends/<ім'я>;
+ * компонент = клас у <контейнер>/src/<Клас>.ts; зовнішня система = змінна EXT_<ID>_URL (ідентифікатор елемента = id).
+ */
+workspace "Електронний деканат" "Підсистема вибору вибіркових дисциплін" {
+
+    model {
+        student = person "Студент" "Обирає дисципліни, підписує ІНП"
+        guarantor = person "Гарант освітньої програми" "Формує каталог дисциплін"
+        academicOffice = person "Працівник навчального відділу" "Погоджує каталог"
+        deanOffice = person "Працівник деканату" "Встановлює період вибору, переглядає статистику, формує ІНП"
+        dean = person "Декан" "Затверджує ІНП"
+        teacher = person "Викладач" "Переглядає списки груп"
+        admin = person "Адміністратор системи" "Керує ролями й нормами кредитів"
+
+        idp = softwareSystem "Корпоративний сервіс автентифікації" "Облікові записи університету" "External"
+        contingent = softwareSystem "База контингенту" "Студенти, освітні програми, середні бали" "External"
+        schedule = softwareSystem "Система складання розкладу" "Приймає результати вибору" "External"
+        mail = softwareSystem "Поштовий сервер" "Пошта університету" "External"
+
+        electives = softwareSystem "Підсистема вибору вибіркових дисциплін" {
+            shell = container "shell" "Оболонка мікрофронтендів: вхід, меню, маршрутизація між модулями" "TypeScript, Module Federation" "Web Browser"
+            catalogMfe = container "catalog-mfe" "Формування, погодження й публікація каталогу" "TypeScript, Module Federation" "Web Browser"
+            selectionMfe = container "selection-mfe" "Перегляд доступних дисциплін і вибір" "TypeScript, Module Federation" "Web Browser"
+            plansMfe = container "plans-mfe" "Підписання й затвердження індивідуальних планів" "TypeScript, Module Federation" "Web Browser"
+            edge = container "edge" "Віддача статичних ресурсів оболонки й мікрофронтендів" "Node.js" {
+                staticServer = component "StaticServer" "Статичні ресурси /static/<застосунок>/..." "TypeScript"
+            }
+            gateway = container "gateway" "API-шлюз: автентифікація, маршрутизація, журнал змін" "Node.js, TypeScript" {
+                authMiddleware = component "AuthMiddleware" "Перевірка токена корпоративного облікового запису" "TypeScript"
+                apiRouter = component "ApiRouter" "Маршрутизація запитів API до сервісів" "TypeScript"
+                auditLogger = component "AuditLogger" "Журнал змін вибору й рішень деканату" "TypeScript"
+            }
+            catalogService = container "catalog-service" "Каталог дисциплін, період вибору, норми кредитів, ролі користувачів" "Node.js, TypeScript" {
+                catalogController = component "CatalogController" "HTTP-маршрути каталогу" "TypeScript"
+                catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"
+                catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"
+                roleRegistry = component "RoleRegistry" "Ролі користувачів" "TypeScript"
+            }
+            selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
+                selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+                selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків" "TypeScript"
+                statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"
+                creditNormChecker = component "CreditNormChecker" "Перевірка норми кредитів" "TypeScript"
+                resultsCalculator = component "ResultsCalculator" "Скасування за мінімумом, відбір за середнім балом" "TypeScript"
+                selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"
+                catalogClient = component "CatalogClient" "Читання опублікованих каталогів" "TypeScript"
+                notificationClient = component "NotificationClient" "Повідомлення про скасування" "TypeScript"
+            }
+            planService = container "plan-service" "Індивідуальні навчальні плани" "Node.js, TypeScript" {
+                planController = component "PlanController" "HTTP-маршрути ІНП" "TypeScript"
+                planLogic = component "PlanService" "Формування, підписання, затвердження ІНП" "TypeScript"
+                planRepository = component "PlanRepository" "Доступ до даних ІНП" "TypeScript"
+                planSelectionClient = component "SelectionClient" "Результати вибору студента" "TypeScript"
+            }
+            notificationService = container "notification-service" "Повідомлення й нагадування електронною поштою" "Node.js, TypeScript" {
+                notificationController = component "NotificationController" "HTTP-маршрути повідомлень" "TypeScript"
+                notificationLogic = component "NotificationService" "Тексти й надсилання повідомлень" "TypeScript"
+                reminderScheduler = component "ReminderScheduler" "Нагадування за три дні до завершення вибору" "TypeScript"
+                notificationRepository = component "NotificationRepository" "Доступ до повідомлень" "TypeScript"
+                mailSender = component "MailSender" "Надсилання листів" "TypeScript"
+            }
+            integrationService = container "integration-service" "Імпорт контингенту й експорт до розкладу" "Node.js, TypeScript" {
+                integrationController = component "IntegrationController" "HTTP-маршрути інтеграції" "TypeScript"
+                contingentImporter = component "ContingentImporter" "Імпорт студентів і програм" "TypeScript"
+                scheduleExporter = component "ScheduleExporter" "Експорт результатів вибору у CSV" "TypeScript"
+                integrationRepository = component "IntegrationRepository" "Доступ до даних студентів і записів" "TypeScript"
+            }
+            db = container "db" "Дані підсистеми" "PostgreSQL 16" "Database"
+        }
+
+        # Люди
+        student -> shell "Обирає дисципліни, підписує ІНП"
+        guarantor -> shell "Формує каталог"
+        academicOffice -> shell "Погоджує каталог"
+        deanOffice -> shell "Керує вибором"
+        dean -> shell "Затверджує ІНП"
+        teacher -> shell "Переглядає списки груп"
+        admin -> shell "Адмініструє"
+
+        # Контейнери
+        shell -> catalogMfe "Завантажує модуль" "Module Federation"
+        shell -> selectionMfe "Завантажує модуль" "Module Federation"
+        shell -> plansMfe "Завантажує модуль" "Module Federation"
+        catalogMfe -> gateway "Викликає API" "HTTP/JSON"
+        selectionMfe -> gateway "Викликає API" "HTTP/JSON"
+        plansMfe -> gateway "Викликає API" "HTTP/JSON"
+
+        # Компоненти (залежності між контейнерами виводяться з них)
+        authMiddleware -> idp "Перевіряє токен" "HTTPS"
+        authMiddleware -> catalogService "Отримує роль користувача" "HTTP/JSON"
+        apiRouter -> catalogService "Передає запити" "HTTP/JSON"
+        apiRouter -> selectionService "Передає запити" "HTTP/JSON"
+        apiRouter -> planService "Передає запити" "HTTP/JSON"
+        apiRouter -> integrationService "Передає запити" "HTTP/JSON"
+        auditLogger -> db "Записує журнал" "SQL"
+        roleRegistry -> db "Читає й змінює ролі" "SQL"
+
+        catalogController -> catalogLogic "Викликає"
+        catalogLogic -> catalogRepository "Викликає"
+        catalogController -> roleRegistry "Викликає"
+        catalogRepository -> db "Читає й пише" "SQL"
+
+        selectionController -> selectionLogic "Викликає"
+        selectionController -> statisticsService "Викликає"
+        selectionLogic -> selectionRepository "Викликає"
+        selectionLogic -> catalogClient "Викликає"
+        selectionLogic -> notificationClient "Викликає"
+        selectionLogic -> creditNormChecker "Викликає"
+        selectionLogic -> resultsCalculator "Викликає"
+        statisticsService -> selectionRepository "Викликає"
+        statisticsService -> catalogClient "Викликає"
+        selectionRepository -> db "Читає й пише" "SQL"
+        catalogClient -> catalogService "Читає опубліковані каталоги" "HTTP/JSON"
+        notificationClient -> notificationService "Надсилає повідомлення про скасування" "HTTP/JSON"
+
+        planController -> planLogic "Викликає"
+        planLogic -> planRepository "Викликає"
+        planLogic -> planSelectionClient "Викликає"
+        planRepository -> db "Читає й пише" "SQL"
+        planSelectionClient -> selectionService "Читає результати вибору" "HTTP/JSON"
+
+        notificationController -> notificationLogic "Викликає"
+        notificationLogic -> notificationRepository "Викликає"
+        notificationLogic -> mailSender "Викликає"
+        reminderScheduler -> notificationLogic "Викликає"
+        reminderScheduler -> catalogService "Читає активні періоди" "HTTP/JSON"
+        reminderScheduler -> selectionService "Читає студентів без вибору" "HTTP/JSON"
+        notificationRepository -> db "Читає й пише" "SQL"
+        mailSender -> mail "Надсилає листи" "SMTP"
+
+        integrationController -> contingentImporter "Викликає"
+        integrationController -> scheduleExporter "Викликає"
+        contingentImporter -> integrationRepository "Викликає"
+        contingentImporter -> contingent "Отримує контингент" "HTTPS"
+        scheduleExporter -> integrationRepository "Викликає"
+        scheduleExporter -> schedule "Передає результати вибору" "HTTPS"
+        integrationRepository -> db "Читає й пише" "SQL"
+    }
+
+    views {
+        systemContext electives "Context" {
+            include *
+            autoLayout lr
+        }
+        container electives "Containers" {
+            include *
+            autoLayout lr
+        }
+        component gateway "Gateway" {
+            include *
+            autoLayout lr
+        }
+        component catalogService "Catalog" {
+            include *
+            autoLayout lr
+        }
+        component selectionService "Selection" {
+            include *
+            autoLayout lr
+        }
+        component planService "Plans" {
+            include *
+            autoLayout lr
+        }
+        component notificationService "Notifications" {
+            include *
+            autoLayout lr
+        }
+        component integrationService "Integration" {
+            include *
+            autoLayout lr
+        }
+        styles {
+            element "Person" {
+                shape Person
+            }
+            element "Database" {
+                shape Cylinder
+            }
+            element "Web Browser" {
+                shape WebBrowser
+            }
+            element "External" {
+                background #999999
+            }
+        }
+    }
+}
+=== END ===
+
+=== FILE: compose.yml ===
+# Підсистема вибору вибіркових дисциплін «Електронного деканату» (еталонна реалізація v1.0).
+# Топологія контейнерів відповідає стенду C статті N2 (edge, gateway, сервіси, PostgreSQL).
+name: electives
+x-node: &node
+  image: node:22-alpine
+  working_dir: /app
+  volumes: ["./:/app:ro"]
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: dean, POSTGRES_PASSWORD: dean, POSTGRES_DB: electives }
+    volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro"]
+    labels: { c4.technology: "PostgreSQL 16" }
+  edge:
+    <<: *node
+    command: ["node", "edge/src/main.ts"]
+    environment: { PORT: "8090", STATIC_ROOT: /app/frontends }
+    ports: ["8090:8090"]
+    labels: { c4.technology: "Node.js" }
+  gateway:
+    <<: *node
+    command: ["node", "gateway/src/main.ts"]
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      PLAN_URL: http://plan-service:8083
+      INTEGRATION_URL: http://integration-service:8085
+      EXT_IDP_URL: https://sso.university.local/
+    ports: ["8080:8080"]
+    depends_on: [db, catalog-service, selection-service, plan-service, integration-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  catalog-service:
+    <<: *node
+    command: ["node", "services/catalog-service/src/main.ts"]
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  selection-service:
+    <<: *node
+    command: ["node", "services/selection-service/src/main.ts"]
+    environment:
+      PORT: "8082"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      NOTIFICATION_URL: http://notification-service:8084
+    depends_on: [db, catalog-service, notification-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  plan-service:
+    <<: *node
+    command: ["node", "services/plan-service/src/main.ts"]
+    environment:
+      PORT: "8083"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      SELECTION_URL: http://selection-service:8082
+    depends_on: [db, selection-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  notification-service:
+    <<: *node
+    command: ["node", "services/notification-service/src/main.ts"]
+    environment:
+      PORT: "8084"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      EXT_MAIL_URL: smtp://mail.university.local:25
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  integration-service:
+    <<: *node
+    command: ["node", "services/integration-service/src/main.ts"]
+    environment:
+      PORT: "8085"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      EXT_CONTINGENT_URL: https://contingent.university.local/api/
+      EXT_SCHEDULE_URL: https://schedule.university.local/import/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+=== END ===
+
+=== FILE: db/schema.sql ===
+-- Схема БД підсистеми вибору вибіркових дисциплін (еталонна реалізація v1.0).
+CREATE TABLE app_user (id int PRIMARY KEY, login text UNIQUE NOT NULL, full_name text NOT NULL, role text NOT NULL, email text NOT NULL);
+CREATE TABLE educational_program (id serial PRIMARY KEY, title text NOT NULL, credit_norm numeric(4,1) NOT NULL);
+CREATE TABLE student (id int PRIMARY KEY REFERENCES app_user, program_id int NOT NULL REFERENCES educational_program,
+  year int NOT NULL, average_grade numeric(5,2) NOT NULL);
+CREATE TABLE teacher (id int PRIMARY KEY REFERENCES app_user, position text NOT NULL);
+CREATE TABLE discipline_catalog (id serial PRIMARY KEY, program_id int NOT NULL REFERENCES educational_program,
+  academic_year text NOT NULL, status text NOT NULL DEFAULT 'draft');
+CREATE TABLE selection_period (catalog_id int PRIMARY KEY REFERENCES discipline_catalog ON DELETE CASCADE,
+  start_date timestamptz NOT NULL, end_date timestamptz NOT NULL);
+CREATE TABLE mandatory_discipline (id serial PRIMARY KEY, program_id int NOT NULL REFERENCES educational_program, year int NOT NULL,
+  title text NOT NULL, ects_credits numeric(3,1) NOT NULL, semester int NOT NULL);
+CREATE TABLE elective_discipline (id int PRIMARY KEY DEFAULT nextval('mandatory_discipline_id_seq'),
+  catalog_id int NOT NULL REFERENCES discipline_catalog ON DELETE CASCADE, title text NOT NULL, ects_credits numeric(3,1) NOT NULL,
+  semester int NOT NULL, description text NOT NULL DEFAULT '', min_students int NOT NULL, max_students int NOT NULL,
+  year int NOT NULL, status text NOT NULL DEFAULT 'offered', teacher_id int NOT NULL REFERENCES teacher);
+CREATE TABLE elective_program (elective_id int REFERENCES elective_discipline ON DELETE CASCADE,
+  program_id int REFERENCES educational_program, PRIMARY KEY (elective_id, program_id));
+CREATE TABLE study_group (id serial PRIMARY KEY, elective_id int NOT NULL REFERENCES elective_discipline ON DELETE CASCADE, number text NOT NULL);
+CREATE TABLE enrollment (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, elective_id int NOT NULL REFERENCES elective_discipline,
+  status text NOT NULL, enrolled_at timestamptz NOT NULL, group_id int REFERENCES study_group);
+CREATE TABLE individual_study_plan (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, academic_year text NOT NULL,
+  status text NOT NULL, signed_at timestamptz, approved_at timestamptz);
+CREATE TABLE plan_discipline (plan_id int REFERENCES individual_study_plan ON DELETE CASCADE, discipline_id int NOT NULL,
+  PRIMARY KEY (plan_id, discipline_id));
+CREATE TABLE notification (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, type text NOT NULL, text text NOT NULL,
+  sent_at timestamptz NOT NULL);
+CREATE TABLE audit_record (id serial PRIMARY KEY, user_id int NOT NULL REFERENCES app_user, time timestamptz NOT NULL,
+  action text NOT NULL, entity text NOT NULL);
+CREATE INDEX ON enrollment (student_id);
+CREATE INDEX ON enrollment (elective_id);
+CREATE INDEX ON notification (student_id, type, sent_at);
+=== END ===
+
+=== FILE: edge/package.json ===
+{ "name": "edge", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Віддача статичних ресурсів оболонки й мікрофронтендів",
+  "scripts": { "start": "node src/main.ts" } }
+=== END ===
+
+=== FILE: edge/src/StaticServer.ts ===
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+
+const TYPES: Record<string, string> = { '.js': 'text/javascript', '.html': 'text/html', '.css': 'text/css', '.json': 'application/json' };
+
+/** Статичні ресурси: /static/<застосунок>/... → <root>/<застосунок>/dist/... */
+export class StaticServer {
+  private root: string;
+  constructor(root: string) { this.root = root; }
+
+  async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? '/', 'http://edge').pathname;
+    const m = /^\/static\/([a-z-]+)\/(.+)$/.exec(url);
+    const rel = m ? join(m[1], 'dist', normalize(m[2]).replace(/^(\.\.[/\\])+/, '')) : join('shell', 'dist', 'index.html');
+    try {
+      const data = await readFile(join(this.root, rel));
+      res.writeHead(200, { 'content-type': TYPES[extname(rel)] ?? 'application/octet-stream', 'cache-control': 'max-age=300' }).end(data);
+    } catch {
+      res.writeHead(404).end();
+    }
+  }
+}
+=== END ===
+
+=== FILE: edge/src/main.ts ===
+import { createServer } from 'node:http';
+import { env } from '@mcs/platform';
+import { StaticServer } from './StaticServer.ts';
+
+const server = new StaticServer(env('STATIC_ROOT', '/srv/frontends'));
+createServer((req, res) => { void server.handle(req, res); }).listen(Number(env('PORT', '8090')));
+=== END ===
+
+=== FILE: frontends/catalog-mfe/package.json ===
+{ "name": "catalog-mfe", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Формування, погодження й публікація каталогу (гарант, навчальний відділ)",
+  "x-technology": "TypeScript, Module Federation" }
+=== END ===
+
+=== FILE: frontends/catalog-mfe/src/Page.ts ===
+import { catalogApi } from './api.ts';
+
+/** Сторінка гаранта: створення каталогу, додавання дисциплін, подання на погодження. */
+export function mount(el: HTMLElement, ctx: { token: string; lang: 'uk' | 'en' }): void {
+  const api = catalogApi(ctx.token);
+  const t = ctx.lang === 'uk' ? { create: 'Створити каталог', add: 'Додати дисципліну', publish: 'Опублікувати' }
+    : { create: 'Create catalog', add: 'Add discipline', publish: 'Publish' };
+  const form = document.createElement('form');
+  form.innerHTML = `<input name="program" type="number" required><input name="year" placeholder="2027-2028" required>
+    <button>${t.create}</button><output></output>`;
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const f = new FormData(form);
+    const c = await api.create(Number(f.get('program')), String(f.get('year')));
+    form.querySelector('output')!.textContent = `#${c.id}`;
+  };
+  const publish = document.createElement('button');
+  publish.textContent = t.publish;
+  publish.onclick = () => { const id = Number(form.querySelector('output')!.textContent?.slice(1)); if (id) void api.publish(id); };
+  el.append(form, publish);
+}
+=== END ===
+
+=== FILE: frontends/catalog-mfe/src/api.ts ===
+import { GATEWAY_URL } from './config.ts';
+
+async function call<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${GATEWAY_URL}/api${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
+  return res.json() as Promise<T>;
+}
+
+export const catalogApi = (token: string) => ({
+  create: (programId: number, academicYear: string) => call<{ id: number }>(token, 'POST', '/catalogs', { programId, academicYear }),
+  addElective: (catalogId: number, e: Record<string, unknown>) => call(token, 'POST', `/catalogs/${catalogId}/electives`, e),
+  approve: (catalogId: number) => call(token, 'POST', `/catalogs/${catalogId}/approve`),
+  publish: (catalogId: number) => call(token, 'POST', `/catalogs/${catalogId}/publish`),
+  copyFrom: (catalogId: number, from: number) => call<number>(token, 'POST', `/catalogs/${catalogId}/copy-from/${from}`),
+});
+=== END ===
+
+=== FILE: frontends/catalog-mfe/src/config.ts ===
+/** Адреса API-шлюзу (підставляється під час збирання). */
+export const GATEWAY_URL = 'http://localhost:8080';
+=== END ===
+
+=== FILE: frontends/plans-mfe/package.json ===
+{ "name": "plans-mfe", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Підписання й затвердження індивідуальних планів (студент, декан)",
+  "x-technology": "TypeScript, Module Federation" }
+=== END ===
+
+=== FILE: frontends/plans-mfe/src/Page.ts ===
+import { plansApi } from './api.ts';
+
+/** Підписання ІНП студентом і затвердження деканом. */
+export function mount(el: HTMLElement, ctx: { token: string; lang: 'uk' | 'en' }): void {
+  const api = plansApi(ctx.token);
+  const id = document.createElement('input');
+  id.type = 'number';
+  const sign = document.createElement('button');
+  sign.textContent = ctx.lang === 'uk' ? 'Підписати план' : 'Sign plan';
+  sign.onclick = () => void api.sign(Number(id.value)).catch((e: Error) => alert(e.message));
+  const approve = document.createElement('button');
+  approve.textContent = ctx.lang === 'uk' ? 'Затвердити план' : 'Approve plan';
+  approve.onclick = () => void api.approve(Number(id.value)).catch((e: Error) => alert(e.message));
+  el.append(id, sign, approve);
+}
+=== END ===
+
+=== FILE: frontends/plans-mfe/src/api.ts ===
+import { GATEWAY_URL } from './config.ts';
+
+async function call<T>(token: string, method: string, path: string): Promise<T> {
+  const res = await fetch(`${GATEWAY_URL}/api${path}`, { method, headers: { authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
+  return res.json() as Promise<T>;
+}
+
+export const plansApi = (token: string) => ({
+  sign: (planId: number) => call(token, 'POST', `/plans/${planId}/sign`),
+  approve: (planId: number) => call(token, 'POST', `/plans/${planId}/approve`),
+});
+=== END ===
+
+=== FILE: frontends/plans-mfe/src/config.ts ===
+/** Адреса API-шлюзу (підставляється під час збирання). */
+export const GATEWAY_URL = 'http://localhost:8080';
+=== END ===
+
+=== FILE: frontends/selection-mfe/package.json ===
+{ "name": "selection-mfe", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Перегляд доступних дисциплін і вибір (студент)",
+  "x-technology": "TypeScript, Module Federation" }
+=== END ===
+
+=== FILE: frontends/selection-mfe/src/Page.ts ===
+import { selectionApi, type Elective } from './api.ts';
+
+/** Сторінка студента: доступні дисципліни, сума кредитів, подання вибору (адаптивна верстка, NFR-02). */
+export function mount(el: HTMLElement, ctx: { token: string; lang: 'uk' | 'en' }): void {
+  const api = selectionApi(ctx.token);
+  const year = '2027-2028';
+  const list = document.createElement('ul');
+  const total = document.createElement('p');
+  const submit = document.createElement('button');
+  submit.textContent = ctx.lang === 'uk' ? 'Подати вибір' : 'Submit choice';
+  const chosen = new Set<number>();
+  let items: Elective[] = [];
+  const refresh = () => {
+    const sum = items.filter((e) => chosen.has(e.id)).reduce((a, e) => a + e.ects_credits, 0);
+    total.textContent = `${ctx.lang === 'uk' ? 'Кредитів' : 'Credits'}: ${sum}`;
+  };
+  void api.available(year).then((es) => {
+    items = es;
+    for (const e of es) {
+      const li = document.createElement('li');
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.onchange = () => { box.checked ? chosen.add(e.id) : chosen.delete(e.id); refresh(); };
+      li.append(box, ` ${e.title} (${e.ects_credits} ЄКТС, сем. ${e.semester})`);
+      list.append(li);
+    }
+    refresh();
+  });
+  submit.onclick = () => api.submit(year, [...chosen]).then(() => { total.textContent += ' ✓'; }, (err: Error) => alert(err.message));
+  el.append(list, total, submit);
+}
+=== END ===
+
+=== FILE: frontends/selection-mfe/src/api.ts ===
+import { GATEWAY_URL } from './config.ts';
+
+export interface Elective { id: number; title: string; ects_credits: number; semester: number }
+
+async function call<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`${GATEWAY_URL}/api${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
+  return res.json() as Promise<T>;
+}
+
+export const selectionApi = (token: string) => ({
+  available: (year: string) => call<Elective[]>(token, 'GET', `/selection/${year}/available`),
+  submit: (academicYear: string, electiveIds: number[]) => call(token, 'PUT', '/selection/choice', { academicYear, electiveIds }),
+  reselect: (academicYear: string, electiveIds: number[]) => call(token, 'PUT', '/selection/reselection', { academicYear, electiveIds }),
+});
+=== END ===
+
+=== FILE: frontends/selection-mfe/src/config.ts ===
+/** Адреса API-шлюзу (підставляється під час збирання). */
+export const GATEWAY_URL = 'http://localhost:8080';
+=== END ===
+
+=== FILE: frontends/shell/package.json ===
+{ "name": "shell", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Оболонка мікрофронтендів: вхід, меню, маршрутизація між модулями",
+  "x-technology": "TypeScript, Module Federation" }
+=== END ===
+
+=== FILE: frontends/shell/src/Router.ts ===
+import { remotes, type RemoteName } from './remotes.ts';
+
+interface RemoteModule { mount(el: HTMLElement, ctx: { token: string; lang: 'uk' | 'en' }): void }
+
+async function loadRemote(name: RemoteName): Promise<RemoteModule> {
+  const r = remotes[name];
+  await new Promise<void>((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = r.entry; s.onload = () => resolve(); s.onerror = () => reject(new Error(`cannot load ${r.container}`));
+    document.head.append(s);
+  });
+  const container = (window as unknown as Record<string, { get(m: string): Promise<() => RemoteModule> }>)[r.container.replace('-', '_')];
+  return (await container.get('./Page'))();
+}
+
+/** Маршрутизація між мікрофронтендами за адресою #/<модуль> з урахуванням ролі. */
+export class Router {
+  private root: HTMLElement;
+  private role: string;
+  private token: string;
+  constructor(root: HTMLElement, role: string, token: string) { this.root = root; this.role = role; this.token = token; }
+
+  allowed(): RemoteName[] {
+    return (Object.keys(remotes) as RemoteName[]).filter((n) => (remotes[n].roles as readonly string[]).includes(this.role));
+  }
+
+  async show(name: RemoteName): Promise<void> {
+    if (!this.allowed().includes(name)) { this.root.textContent = 'Немає доступу'; return; }
+    this.root.replaceChildren();
+    (await loadRemote(name)).mount(this.root, { token: this.token, lang: navigator.language.startsWith('uk') ? 'uk' : 'en' });
+  }
+}
+=== END ===
+
+=== FILE: frontends/shell/src/main.ts ===
+import { Router } from './Router.ts';
+import type { RemoteName } from './remotes.ts';
+
+const token = sessionStorage.getItem('token') ?? '';
+const role = sessionStorage.getItem('role') ?? 'student';
+const router = new Router(document.getElementById('app')!, role, token);
+const nav = document.getElementById('nav')!;
+for (const name of router.allowed()) {
+  const a = document.createElement('a');
+  a.href = `#/${name}`; a.textContent = name;
+  nav.append(a);
+}
+const go = () => router.show((location.hash.slice(2) || router.allowed()[0]) as RemoteName);
+addEventListener('hashchange', go);
+void go();
+=== END ===
+
+=== FILE: frontends/shell/src/remotes.ts ===
+/** Віддалені модулі (Module Federation); їхні remoteEntry.js віддає edge. */
+export const EDGE_URL = 'http://localhost:8090';
+
+export const remotes = {
+  catalog: { container: 'catalog-mfe', entry: `${EDGE_URL}/static/catalog-mfe/remoteEntry.js`, roles: ['guarantor', 'academicOffice'] },
+  selection: { container: 'selection-mfe', entry: `${EDGE_URL}/static/selection-mfe/remoteEntry.js`, roles: ['student'] },
+  plans: { container: 'plans-mfe', entry: `${EDGE_URL}/static/plans-mfe/remoteEntry.js`, roles: ['student', 'dean'] },
+} as const;
+
+export type RemoteName = keyof typeof remotes;
+=== END ===
+
+=== FILE: gateway/package.json ===
+{ "name": "gateway", "version": "1.0.0", "private": true, "type": "module",
+  "description": "API-шлюз: автентифікація, маршрутизація запитів до сервісів, журнал змін, ролі",
+  "scripts": { "start": "node src/main.ts" } }
+=== END ===
+
+=== FILE: gateway/src/ApiRouter.ts ===
+import { env } from '@mcs/platform';
+
+/** Таблиця маршрутизації: префікс шляху API → сервіс. */
+export class ApiRouter {
+  private table: [prefix: string, baseUrl: string][] = [
+    ['/api/catalogs', env('CATALOG_URL', 'http://catalog-service:8081')],
+    ['/api/programs', env('CATALOG_URL', 'http://catalog-service:8081')],
+    ['/api/selection', env('SELECTION_URL', 'http://selection-service:8082')],
+    ['/api/plans', env('PLAN_URL', 'http://plan-service:8083')],
+    ['/api/integration', env('INTEGRATION_URL', 'http://integration-service:8085')],
+  ];
+
+  resolve(path: string): URL | null {
+    for (const [prefix, base] of this.table) {
+      if (path === prefix || path.startsWith(prefix + '/')) return new URL(path.slice(4), base);
+    }
+    return null;
+  }
+
+  async forward(target: URL, method: string, body: string | undefined, user: { id: number; role: string }) {
+    const res = await fetch(target, {
+      method, body: method === 'GET' ? undefined : body,
+      headers: { 'content-type': 'application/json', 'x-user-id': String(user.id), 'x-user-role': user.role },
+    });
+    return { status: res.status, body: await res.text() };
+  }
+}
+=== END ===
+
+=== FILE: gateway/src/AuditLogger.ts ===
+import type { Db } from '@mcs/platform';
+
+/** Журналювання змін вибору та рішень деканату з часом і користувачем (NFR-04). */
+export class AuditLogger {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  static isChange(method: string): boolean {
+    return method === 'POST' || method === 'PUT' || method === 'DELETE';
+  }
+
+  async record(userId: number, method: string, path: string): Promise<void> {
+    await this.db.query('INSERT INTO audit_record (user_id, time, action, entity) VALUES ($1, now(), $2, $3)', [userId, method, path]);
+  }
+}
+=== END ===
+
+=== FILE: gateway/src/AuthMiddleware.ts ===
+import { callJson, env, HttpError } from '@mcs/platform';
+import type { IncomingHttpHeaders } from 'node:http';
+
+export interface Principal { id: number; login: string; role: string }
+
+/** Автентифікація за корпоративним обліковим записом університету (UC04, FR-05): перевірка токена в сервісі ідентифікації. */
+export class AuthMiddleware {
+  private idpUrl = env('EXT_IDP_URL', 'https://sso.university.local/');
+  private resolveRole: (login: string) => Promise<string | undefined>;
+  constructor(resolveRole: (login: string) => Promise<string | undefined>) { this.resolveRole = resolveRole; }
+
+  async authenticate(headers: IncomingHttpHeaders): Promise<Principal> {
+    const auth = headers.authorization;
+    if (!auth?.startsWith('Bearer ')) throw new HttpError(401, 'missing bearer token');
+    const info = await callJson<{ active: boolean; sub: number; preferred_username: string }>(
+      this.idpUrl, 'oauth2/introspect', { method: 'POST', body: { token: auth.slice(7) } });
+    if (!info.active) throw new HttpError(401, 'token is not active');
+    const role = await this.resolveRole(info.preferred_username);
+    if (!role) throw new HttpError(403, 'no role assigned');
+    return { id: info.sub, login: info.preferred_username, role };
+  }
+}
+=== END ===
+
+=== FILE: gateway/src/RoleRegistry.ts ===
+import { HttpError, type Db } from '@mcs/platform';
+import type { UserRole } from '@mcs/domain';
+
+const ROLES: UserRole[] = ['student', 'guarantor', 'academicOffice', 'deanOffice', 'dean', 'teacher', 'admin'];
+
+/** Керування ролями користувачів адміністратором (UC19, FR-22). */
+export class RoleRegistry {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async roleOf(login: string): Promise<string | undefined> {
+    return (await this.db.query<{ role: string }>('SELECT role FROM app_user WHERE login = $1', [login]))[0]?.role;
+  }
+
+  async assign(login: string, role: string): Promise<void> {
+    if (!ROLES.includes(role as UserRole)) throw new HttpError(400, `unknown role ${role}`);
+    await this.db.query('UPDATE app_user SET role = $2 WHERE login = $1', [login, role]);
+  }
+}
+=== END ===
+
+=== FILE: gateway/src/main.ts ===
+import { createServer } from 'node:http';
+import { createPgDb, env, send, HttpError } from '@mcs/platform';
+import { AuthMiddleware } from './AuthMiddleware.ts';
+import { ApiRouter } from './ApiRouter.ts';
+import { AuditLogger } from './AuditLogger.ts';
+import { RoleRegistry } from './RoleRegistry.ts';
+
+const db = createPgDb(env('DATABASE_URL'));
+const roles = new RoleRegistry(db);
+const auth = new AuthMiddleware((login) => roles.roleOf(login));
+const router = new ApiRouter();
+const audit = new AuditLogger(db);
+
+createServer(async (req, res) => {
+  try {
+    const user = await auth.authenticate(req.headers);
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
+    const path = new URL(req.url ?? '/', 'http://gateway').pathname;
+    if (req.method === 'PUT' && path.startsWith('/api/admin/roles/')) {
+      if (user.role !== 'admin') throw new HttpError(403, 'forbidden');
+      await roles.assign(decodeURIComponent(path.split('/').pop()!), JSON.parse(body ?? '{}').role);
+      return send(res, 200, { ok: true });
+    }
+    const target = router.resolve(path + (req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''));
+    if (!target) throw new HttpError(404, 'unknown API route');
+    const r = await router.forward(target, req.method ?? 'GET', body, user);
+    if (AuditLogger.isChange(req.method ?? 'GET') && r.status < 400) await audit.record(user.id, req.method!, path);
+    res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8' }).end(r.body);
+  } catch (e) {
+    send(res, e instanceof HttpError ? e.status : 502, { error: (e as Error).message });
+  }
+}).listen(Number(env('PORT', '8080')));
+=== END ===
+
+=== FILE: packages/domain/package.json ===
+{ "name": "@mcs/domain", "version": "1.0.0", "private": true, "type": "module", "exports": "./src/index.ts" }
+=== END ===
+
+=== FILE: packages/domain/src/AuditRecord.ts ===
+/** Запис журналу змін (NFR-04). */
+export class AuditRecord {
+  id!: number;
+  time!: Date;
+  action!: string;
+  entity!: string;
+}
+=== END ===
+
+=== FILE: packages/domain/src/Discipline.ts ===
+import type { IndividualStudyPlan } from './IndividualStudyPlan.ts';
+
+/** Навчальна дисципліна (абстрактна). */
+export abstract class Discipline {
+  id!: number;
+  title!: string;
+  ectsCredits!: number;
+  semester!: number;
+  plans!: IndividualStudyPlan[];
+}
+=== END ===
+
+=== FILE: packages/domain/src/DisciplineCatalog.ts ===
+import type { EducationalProgram } from './EducationalProgram.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+import type { SelectionPeriod } from './SelectionPeriod.ts';
+
+export type CatalogStatus = 'draft' | 'approved' | 'published' | 'archived';
+
+/** Каталог вибіркових дисциплін на навчальний рік (FR-01-FR-04, FR-21). */
+export class DisciplineCatalog {
+  id!: number;
+  academicYear!: string;
+  status!: CatalogStatus;
+  program!: EducationalProgram;
+  /** @composition @inverse 1 */
+  electives!: ElectiveDiscipline[];
+  /** @inverse 1 */
+  selectionPeriod!: SelectionPeriod;
+}
+=== END ===
+
+=== FILE: packages/domain/src/EducationalProgram.ts ===
+import type { DisciplineCatalog } from './DisciplineCatalog.ts';
+
+/** Освітня програма; норму кредитів налаштовує адміністратор (FR-23). */
+export class EducationalProgram {
+  id!: number;
+  title!: string;
+  creditNorm!: number;
+  catalogs!: DisciplineCatalog[];
+}
+=== END ===
+
+=== FILE: packages/domain/src/ElectiveDiscipline.ts ===
+import { Discipline } from './Discipline.ts';
+import type { Teacher } from './Teacher.ts';
+import type { StudyGroup } from './StudyGroup.ts';
+import type { Enrollment } from './Enrollment.ts';
+import type { EducationalProgram } from './EducationalProgram.ts';
+
+export type ElectiveStatus = 'offered' | 'confirmed' | 'cancelled';
+
+/** Вибіркова дисципліна каталогу (FR-02). */
+export class ElectiveDiscipline extends Discipline {
+  description!: string;
+  minStudents!: number;
+  maxStudents!: number;
+  year!: number;
+  status!: ElectiveStatus;
+  teacher!: Teacher;
+  /** @inverse 1 */
+  groups!: StudyGroup[];
+  enrollments!: Enrollment[];
+  /** @inverse * */
+  programs!: EducationalProgram[];
+}
+=== END ===
+
+=== FILE: packages/domain/src/Enrollment.ts ===
+import type { Student } from './Student.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+import type { StudyGroup } from './StudyGroup.ts';
+
+export type EnrollmentStatus = 'submitted' | 'accepted' | 'rejected' | 'cancelled';
+
+/** Запис студента на вибіркову дисципліну (FR-07, FR-09). */
+export class Enrollment {
+  id!: number;
+  enrolledAt!: Date;
+  status!: EnrollmentStatus;
+  student!: Student;
+  discipline!: ElectiveDiscipline;
+  /** @inverse * */
+  group!: StudyGroup | null;
+}
+=== END ===
+
+=== FILE: packages/domain/src/IndividualStudyPlan.ts ===
+import type { Student } from './Student.ts';
+import type { Discipline } from './Discipline.ts';
+
+export type PlanStatus = 'formed' | 'signed' | 'approved';
+
+/** Індивідуальний навчальний план (FR-16, FR-17, FR-24). */
+export class IndividualStudyPlan {
+  id!: number;
+  academicYear!: string;
+  status!: PlanStatus;
+  signedAt!: Date | null;
+  approvedAt!: Date | null;
+  student!: Student;
+  disciplines!: Discipline[];
+}
+=== END ===
+
+=== FILE: packages/domain/src/MandatoryDiscipline.ts ===
+import { Discipline } from './Discipline.ts';
+
+export class MandatoryDiscipline extends Discipline {}
+=== END ===
+
+=== FILE: packages/domain/src/Notification.ts ===
+export type NotificationType = 'reminder' | 'cancellation' | 'reselection';
+
+/** Повідомлення студенту (FR-12, FR-15). */
+export class Notification {
+  id!: number;
+  type!: NotificationType;
+  text!: string;
+  sentAt!: Date;
+}
+=== END ===
+
+=== FILE: packages/domain/src/SelectionPeriod.ts ===
+/** Період вибору, який встановлює деканат (FR-10). */
+export class SelectionPeriod {
+  id!: number;
+  startDate!: Date;
+  endDate!: Date;
+}
+=== END ===
+
+=== FILE: packages/domain/src/Student.ts ===
+import { User } from './User.ts';
+import type { EducationalProgram } from './EducationalProgram.ts';
+import type { Enrollment } from './Enrollment.ts';
+import type { IndividualStudyPlan } from './IndividualStudyPlan.ts';
+import type { Notification } from './Notification.ts';
+
+/** Студент; дані надходять із бази контингенту (FR-19). */
+export class Student extends User {
+  year!: number;
+  averageGrade!: number;
+  /** @inverse * */
+  program!: EducationalProgram;
+  enrollments!: Enrollment[];
+  plans!: IndividualStudyPlan[];
+  /** @inverse 1 */
+  notifications!: Notification[];
+}
+=== END ===
+
+=== FILE: packages/domain/src/StudyGroup.ts ===
+/** Академічна група вибіркової дисципліни (FR-18). */
+export class StudyGroup {
+  id!: number;
+  number!: string;
+}
+=== END ===
+
+=== FILE: packages/domain/src/Teacher.ts ===
+import { User } from './User.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+
+export class Teacher extends User {
+  position!: string;
+  electives!: ElectiveDiscipline[];
+}
+=== END ===
+
+=== FILE: packages/domain/src/User.ts ===
+import type { AuditRecord } from './AuditRecord.ts';
+
+export type UserRole = 'student' | 'guarantor' | 'academicOffice' | 'deanOffice' | 'dean' | 'teacher' | 'admin';
+
+/** Користувач системи (автентифікується корпоративним обліковим записом, FR-05). */
+export class User {
+  id!: number;
+  login!: string;
+  fullName!: string;
+  role!: UserRole;
+  email!: string;
+  /** @inverse 1 */
+  auditRecords!: AuditRecord[];
+}
+=== END ===
+
+=== FILE: packages/domain/src/index.ts ===
+export * from './User.ts';
+export * from './Student.ts';
+export * from './Teacher.ts';
+export * from './EducationalProgram.ts';
+export * from './DisciplineCatalog.ts';
+export * from './Discipline.ts';
+export * from './MandatoryDiscipline.ts';
+export * from './ElectiveDiscipline.ts';
+export * from './SelectionPeriod.ts';
+export * from './Enrollment.ts';
+export * from './StudyGroup.ts';
+export * from './IndividualStudyPlan.ts';
+export * from './Notification.ts';
+export * from './AuditRecord.ts';
+=== END ===
+
+=== FILE: packages/platform/package.json ===
+{ "name": "@mcs/platform", "version": "1.0.0", "private": true, "type": "module", "exports": "./src/index.ts" }
+=== END ===
+
+=== FILE: packages/platform/src/client.ts ===
+/** Виклик іншого сервісу за HTTP/JSON. */
+export async function callJson<T>(baseUrl: string, path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<T> {
+  const res = await fetch(new URL(path, baseUrl), {
+    method: init.method ?? 'GET',
+    headers: { 'content-type': 'application/json', ...init.headers },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+  if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path}: HTTP ${res.status}`);
+  return (await res.json()) as T;
+}
+
+export function env(name: string, fallback?: string): string {
+  const v = process.env[name] ?? fallback;
+  if (v === undefined) throw new Error(`environment variable ${name} is not set`);
+  return v;
+}
+=== END ===
+
+=== FILE: packages/platform/src/db.ts ===
+import pg from 'pg';
+
+/** Доступ до PostgreSQL; у тестах підміняється реалізацією в пам'яті. */
+export interface Db {
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+}
+
+export function createPgDb(connectionString: string): Db {
+  const pool = new pg.Pool({ connectionString, max: 10 });
+  return {
+    async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+      return (await pool.query(sql, params)).rows as T[];
+    },
+  };
+}
+=== END ===
+
+=== FILE: packages/platform/src/http.ts ===
+import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
+
+export interface Request {
+  method: string;
+  path: string;
+  params: Record<string, string>;
+  query: URLSearchParams;
+  headers: IncomingMessage['headers'];
+  body: unknown;
+  user?: { id: number; role: string };
+}
+
+export type Handler = (req: Request) => Promise<unknown> | unknown;
+
+export class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+interface Route { method: string; parts: string[]; handler: Handler }
+
+/** Мінімальний маршрутизатор HTTP/JSON, спільний для всіх сервісів. */
+export class Router {
+  private routes: Route[] = [];
+
+  on(method: string, pattern: string, handler: Handler): this {
+    this.routes.push({ method, parts: pattern.split('/').filter(Boolean), handler });
+    return this;
+  }
+
+  match(method: string, path: string): { handler: Handler; params: Record<string, string> } | null {
+    const parts = path.split('/').filter(Boolean);
+    for (const r of this.routes) {
+      if (r.method !== method || r.parts.length !== parts.length) continue;
+      const params: Record<string, string> = {};
+      const ok = r.parts.every((p, i) => {
+        if (p.startsWith(':')) { params[p.slice(1)] = decodeURIComponent(parts[i]); return true; }
+        return p === parts[i];
+      });
+      if (ok) return { handler: r.handler, params };
+    }
+    return null;
+  }
+
+  async handle(req: Request): Promise<{ status: number; body: unknown }> {
+    const m = this.match(req.method, req.path);
+    if (!m) return { status: 404, body: { error: 'not found' } };
+    try {
+      return { status: 200, body: await m.handler({ ...req, params: m.params }) };
+    } catch (e) {
+      if (e instanceof HttpError) return { status: e.status, body: { error: e.message } };
+      throw e;
+    }
+  }
+}
+
+async function readBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  if (chunks.length === 0) return undefined;
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+export function toRequest(req: IncomingMessage, body: unknown): Request {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  const uid = req.headers['x-user-id'];
+  const role = req.headers['x-user-role'];
+  return {
+    method: req.method ?? 'GET', path: url.pathname, params: {}, query: url.searchParams,
+    headers: req.headers, body,
+    user: uid && role ? { id: Number(uid), role: String(role) } : undefined,
+  };
+}
+
+export function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
+
+export function serve(router: Router, port: number): Server {
+  const server = createServer(async (req, res) => {
+    try {
+      const r = await router.handle(toRequest(req, await readBody(req)));
+      send(res, r.status, r.body);
+    } catch (e) {
+      send(res, 500, { error: (e as Error).message });
+    }
+  });
+  return server.listen(port);
+}
+=== END ===
+
+=== FILE: packages/platform/src/index.ts ===
+export * from './http.ts';
+export * from './db.ts';
+export * from './client.ts';
+=== END ===
+
+=== FILE: services/catalog-service/package.json ===
+{ "name": "catalog-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Каталог вибіркових дисциплін, період вибору, норми кредитів",
+  "scripts": { "start": "node src/main.ts" } }
+=== END ===
+
+=== FILE: services/catalog-service/src/CatalogController.ts ===
+import { Router, HttpError, type Request } from '@mcs/platform';
+import type { CatalogService } from './CatalogService.ts';
+
+function role(req: Request, ...allowed: string[]) {
+  if (!req.user || !allowed.includes(req.user.role)) throw new HttpError(403, 'forbidden');
+}
+
+export class CatalogController {
+  private service: CatalogService;
+  constructor(service: CatalogService) { this.service = service; }
+
+  routes(): Router {
+    const s = this.service;
+    return new Router()
+      .on('POST', '/catalogs', (r) => { role(r, 'guarantor'); const b = r.body as { programId: number; academicYear: string }; return s.createCatalog(b.programId, b.academicYear); })
+      .on('POST', '/catalogs/:id/electives', (r) => { role(r, 'guarantor'); return s.addElective(Number(r.params.id), r.body as never); })
+      .on('POST', '/catalogs/:id/approve', (r) => { role(r, 'academicOffice'); return s.approve(Number(r.params.id)); })
+      .on('POST', '/catalogs/:id/publish', (r) => { role(r, 'guarantor', 'academicOffice'); return s.publish(Number(r.params.id)); })
+      .on('POST', '/catalogs/:id/copy-from/:from', (r) => { role(r, 'guarantor'); return s.archiveAndCopy(Number(r.params.from), Number(r.params.id)); })
+      .on('PUT', '/catalogs/:id/period', (r) => { role(r, 'deanOffice'); const b = r.body as { startDate: string; endDate: string }; return s.setPeriod(Number(r.params.id), b.startDate, b.endDate); })
+      .on('GET', '/programs/:programId/catalogs/:year/published', (r) => s.publishedCatalog(Number(r.params.programId), r.params.year))
+      .on('GET', '/periods/active', () => s.activePeriods())
+      .on('PUT', '/programs/:programId/credit-norm', (r) => { role(r, 'admin'); return s.setCreditNorm(Number(r.params.programId), (r.body as { creditNorm: number }).creditNorm); });
+  }
+}
+=== END ===
+
+=== FILE: services/catalog-service/src/CatalogRepository.ts ===
+import type { Db } from '@mcs/platform';
+import type { CatalogStatus } from '@mcs/domain';
+
+export interface CatalogRow { id: number; program_id: number; academic_year: string; status: CatalogStatus }
+export interface ElectiveRow {
+  id: number; catalog_id: number; title: string; ects_credits: number; semester: number; description: string;
+  min_students: number; max_students: number; year: number; status: string; teacher_id: number;
+}
+export interface PeriodRow { catalog_id: number; start_date: string; end_date: string }
+
+export class CatalogRepository {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async findCatalog(id: number): Promise<CatalogRow | undefined> {
+    return (await this.db.query<CatalogRow>('SELECT * FROM discipline_catalog WHERE id = $1', [id]))[0];
+  }
+
+  async findPublished(programId: number, academicYear: string): Promise<CatalogRow | undefined> {
+    return (await this.db.query<CatalogRow>(
+      `SELECT * FROM discipline_catalog WHERE program_id = $1 AND academic_year = $2 AND status = 'published'`,
+      [programId, academicYear]))[0];
+  }
+
+  async insertCatalog(programId: number, academicYear: string): Promise<CatalogRow> {
+    return (await this.db.query<CatalogRow>(
+      `INSERT INTO discipline_catalog (program_id, academic_year, status) VALUES ($1, $2, 'draft') RETURNING *`,
+      [programId, academicYear]))[0];
+  }
+
+  async setStatus(id: number, status: CatalogStatus): Promise<void> {
+    await this.db.query('UPDATE discipline_catalog SET status = $2 WHERE id = $1', [id, status]);
+  }
+
+  async electives(catalogId: number): Promise<ElectiveRow[]> {
+    return this.db.query<ElectiveRow>('SELECT * FROM elective_discipline WHERE catalog_id = $1 ORDER BY id', [catalogId]);
+  }
+
+  async insertElective(e: Omit<ElectiveRow, 'id' | 'status'>): Promise<ElectiveRow> {
+    return (await this.db.query<ElectiveRow>(
+      `INSERT INTO elective_discipline (catalog_id, title, ects_credits, semester, description, min_students,
+         max_students, year, status, teacher_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'offered', $9) RETURNING *`,
+      [e.catalog_id, e.title, e.ects_credits, e.semester, e.description, e.min_students, e.max_students, e.year, e.teacher_id]))[0];
+  }
+
+  async upsertPeriod(p: PeriodRow): Promise<void> {
+    await this.db.query(
+      `INSERT INTO selection_period (catalog_id, start_date, end_date) VALUES ($1, $2, $3)
+       ON CONFLICT (catalog_id) DO UPDATE SET start_date = $2, end_date = $3`,
+      [p.catalog_id, p.start_date, p.end_date]);
+  }
+
+  async period(catalogId: number): Promise<PeriodRow | undefined> {
+    return (await this.db.query<PeriodRow>('SELECT * FROM selection_period WHERE catalog_id = $1', [catalogId]))[0];
+  }
+
+  activePeriods(now: string): Promise<{ program_id: number; academic_year: string; end_date: string }[]> {
+    return this.db.query(
+      `SELECT c.program_id, c.academic_year, p.end_date FROM selection_period p
+         JOIN discipline_catalog c ON c.id = p.catalog_id
+       WHERE c.status = 'published' AND p.start_date <= $1 AND p.end_date >= $1`, [now]);
+  }
+
+  async setCreditNorm(programId: number, creditNorm: number): Promise<void> {
+    await this.db.query('UPDATE educational_program SET credit_norm = $2 WHERE id = $1', [programId, creditNorm]);
+  }
+
+  async creditNorm(programId: number): Promise<number | undefined> {
+    return (await this.db.query<{ credit_norm: number }>('SELECT credit_norm FROM educational_program WHERE id = $1', [programId]))[0]?.credit_norm;
+  }
+}
+=== END ===
+
+=== FILE: services/catalog-service/src/CatalogService.ts ===
+import { HttpError } from '@mcs/platform';
+import type { CatalogStatus } from '@mcs/domain';
+import type { CatalogRepository, ElectiveRow } from './CatalogRepository.ts';
+
+const NEXT: Record<CatalogStatus, CatalogStatus | null> = {
+  draft: 'approved', approved: 'published', published: 'archived', archived: null,
+};
+
+/** Життєвий цикл каталогу: формування → погодження → публікація → архів (UC01-UC03, UC08, UC20, UC21). */
+export class CatalogService {
+  private repo: CatalogRepository;
+  constructor(repo: CatalogRepository) { this.repo = repo; }
+
+  createCatalog(programId: number, academicYear: string) {
+    return this.repo.insertCatalog(programId, academicYear);
+  }
+
+  async addElective(catalogId: number, e: Omit<ElectiveRow, 'id' | 'status' | 'catalog_id'>) {
+    const c = await this.requireCatalog(catalogId);
+    if (c.status !== 'draft') throw new HttpError(409, 'only a draft catalog can be edited');
+    if (e.min_students > e.max_students) throw new HttpError(400, 'minStudents exceeds maxStudents');
+    return this.repo.insertElective({ ...e, catalog_id: catalogId });
+  }
+
+  approve(catalogId: number) { return this.move(catalogId, 'draft', 'approved'); }
+  publish(catalogId: number) { return this.move(catalogId, 'approved', 'published'); }
+
+  /** Архівує каталог попереднього року й копіює його дисципліни до нового (UC02, FR-21). */
+  async archiveAndCopy(fromId: number, toId: number): Promise<number> {
+    const target = await this.requireCatalog(toId);
+    if (target.status !== 'draft') throw new HttpError(409, 'target catalog must be a draft');
+    const source = await this.requireCatalog(fromId);
+    if (source.status === 'published') await this.repo.setStatus(fromId, 'archived');
+    const items = await this.repo.electives(fromId);
+    for (const { id: _id, status: _s, catalog_id: _c, ...e } of items) await this.repo.insertElective({ ...e, catalog_id: toId });
+    return items.length;
+  }
+
+  async setPeriod(catalogId: number, startDate: string, endDate: string) {
+    if (new Date(startDate) >= new Date(endDate)) throw new HttpError(400, 'period start must precede its end');
+    await this.requireCatalog(catalogId);
+    await this.repo.upsertPeriod({ catalog_id: catalogId, start_date: startDate, end_date: endDate });
+  }
+
+  async publishedCatalog(programId: number, academicYear: string) {
+    const c = await this.repo.findPublished(programId, academicYear);
+    if (!c) throw new HttpError(404, 'no published catalog');
+    return { catalog: c, electives: await this.repo.electives(c.id), period: await this.repo.period(c.id),
+      creditNorm: await this.repo.creditNorm(programId) };
+  }
+
+  activePeriods(now = new Date()) {
+    return this.repo.activePeriods(now.toISOString());
+  }
+
+  async setCreditNorm(programId: number, creditNorm: number) {
+    if (!(creditNorm > 0)) throw new HttpError(400, 'credit norm must be positive');
+    await this.repo.setCreditNorm(programId, creditNorm);
+  }
+
+  private async move(id: number, from: CatalogStatus, to: CatalogStatus) {
+    const c = await this.requireCatalog(id);
+    if (c.status !== from || NEXT[from] !== to) throw new HttpError(409, `catalog is ${c.status}, expected ${from}`);
+    await this.repo.setStatus(id, to);
+  }
+
+  private async requireCatalog(id: number) {
+    const c = await this.repo.findCatalog(id);
+    if (!c) throw new HttpError(404, 'catalog not found');
+    return c;
+  }
+}
+=== END ===
+
+=== FILE: services/catalog-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { CatalogRepository } from './CatalogRepository.ts';
+import { CatalogService } from './CatalogService.ts';
+import { CatalogController } from './CatalogController.ts';
+
+const db = createPgDb(env('DATABASE_URL'));
+const controller = new CatalogController(new CatalogService(new CatalogRepository(db)));
+serve(controller.routes(), Number(env('PORT', '8081')));
+=== END ===
+
+=== FILE: services/integration-service/package.json ===
+{ "name": "integration-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Імпорт контингенту й експорт результатів вибору до системи розкладу",
+  "scripts": { "start": "node src/main.ts" } }
+=== END ===
+
+=== FILE: services/integration-service/src/ContingentImporter.ts ===
+import { callJson, env } from '@mcs/platform';
+import type { IntegrationRepository, ContingentStudent } from './IntegrationRepository.ts';
+
+/** Імпорт студентів, освітніх програм і середніх балів з бази контингенту без ручного введення (UC17, FR-19). */
+export class ContingentImporter {
+  private baseUrl = env('EXT_CONTINGENT_URL', 'https://contingent.university.local/api/');
+  private repo: IntegrationRepository;
+  constructor(repo: IntegrationRepository) { this.repo = repo; }
+
+  async run(): Promise<number> {
+    const students = await callJson<ContingentStudent[]>(this.baseUrl, 'students?status=active');
+    for (const s of students) await this.repo.upsertStudent(s);
+    return students.length;
+  }
+}
+=== END ===
+
+=== FILE: services/integration-service/src/IntegrationController.ts ===
+import { Router, HttpError, type Request } from '@mcs/platform';
+import type { ContingentImporter } from './ContingentImporter.ts';
+import type { ScheduleExporter } from './ScheduleExporter.ts';
+
+function staff(req: Request) {
+  if (!req.user || !['deanOffice', 'admin'].includes(req.user.role)) throw new HttpError(403, 'forbidden');
+}
+
+export class IntegrationController {
+  private importer: ContingentImporter;
+  private exporter: ScheduleExporter;
+  constructor(importer: ContingentImporter, exporter: ScheduleExporter) { this.importer = importer; this.exporter = exporter; }
+
+  routes(): Router {
+    return new Router()
+      .on('POST', '/integration/contingent/import', (r) => { staff(r); return this.importer.run(); })
+      .on('GET', '/integration/schedule/:year/csv', (r) => { staff(r); return this.exporter.toCsv(r.params.year); })
+      .on('POST', '/integration/schedule/:year/push', (r) => { staff(r); return this.exporter.push(r.params.year); });
+  }
+}
+=== END ===
+
+=== FILE: services/integration-service/src/IntegrationRepository.ts ===
+import type { Db } from '@mcs/platform';
+
+export interface ContingentStudent { id: number; login: string; fullName: string; email: string; programId: number; year: number; averageGrade: number }
+
+export class IntegrationRepository {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async upsertStudent(s: ContingentStudent): Promise<void> {
+    await this.db.query(
+      `INSERT INTO app_user (id, login, full_name, role, email) VALUES ($1, $2, $3, 'student', $4)
+       ON CONFLICT (id) DO UPDATE SET login = $2, full_name = $3, email = $4`, [s.id, s.login, s.fullName, s.email]);
+    await this.db.query(
+      `INSERT INTO student (id, program_id, year, average_grade) VALUES ($1, $2, $3, $4)
+       ON CONFLICT (id) DO UPDATE SET program_id = $2, year = $3, average_grade = $4`, [s.id, s.programId, s.year, s.averageGrade]);
+  }
+
+  acceptedEnrollments(academicYear: string): Promise<{ student_login: string; elective_title: string; semester: number; group_number: string | null }[]> {
+    return this.db.query(
+      `SELECT u.login AS student_login, d.title AS elective_title, d.semester, g.number AS group_number
+         FROM enrollment e JOIN app_user u ON u.id = e.student_id JOIN elective_discipline d ON d.id = e.elective_id
+         JOIN discipline_catalog c ON c.id = d.catalog_id LEFT JOIN study_group g ON g.id = e.group_id
+       WHERE e.status = 'accepted' AND c.academic_year = $1 ORDER BY d.title, u.login`, [academicYear]);
+  }
+}
+=== END ===
+
+=== FILE: services/integration-service/src/ScheduleExporter.ts ===
+import { env } from '@mcs/platform';
+import type { IntegrationRepository } from './IntegrationRepository.ts';
+
+const csvCell = (v: unknown) => `"${String(v ?? '').replaceAll('"', '""')}"`;
+
+/** Експорт результатів вибору у CSV для системи складання розкладу (UC18, FR-20). */
+export class ScheduleExporter {
+  private url = env('EXT_SCHEDULE_URL', 'https://schedule.university.local/import/electives');
+  private repo: IntegrationRepository;
+  constructor(repo: IntegrationRepository) { this.repo = repo; }
+
+  async toCsv(academicYear: string): Promise<string> {
+    const rows = await this.repo.acceptedEnrollments(academicYear);
+    const head = 'student_login;elective;semester;group';
+    return [head, ...rows.map((r) => [r.student_login, r.elective_title, r.semester, r.group_number].map(csvCell).join(';'))].join('\n');
+  }
+
+  async push(academicYear: string): Promise<number> {
+    const csv = await this.toCsv(academicYear);
+    const res = await fetch(this.url, { method: 'POST', headers: { 'content-type': 'text/csv; charset=utf-8' }, body: csv });
+    if (!res.ok) throw new Error(`schedule system answered HTTP ${res.status}`);
+    return csv.split('\n').length - 1;
+  }
+}
+=== END ===
+
+=== FILE: services/integration-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { IntegrationRepository } from './IntegrationRepository.ts';
+import { ContingentImporter } from './ContingentImporter.ts';
+import { ScheduleExporter } from './ScheduleExporter.ts';
+import { IntegrationController } from './IntegrationController.ts';
+
+const repo = new IntegrationRepository(createPgDb(env('DATABASE_URL')));
+const controller = new IntegrationController(new ContingentImporter(repo), new ScheduleExporter(repo));
+serve(controller.routes(), Number(env('PORT', '8085')));
+=== END ===
+
+=== FILE: services/notification-service/package.json ===
+{ "name": "notification-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Повідомлення й нагадування студентам електронною поштою",
+  "scripts": { "start": "node src/main.ts" } }
+=== END ===
+
+=== FILE: services/notification-service/src/MailSender.ts ===
+import { connect } from 'node:net';
+import { env } from '@mcs/platform';
+
+/** Надсилання листів через поштовий сервер університету (SMTP, без автентифікації у внутрішній мережі). */
+export class MailSender {
+  private url = new URL(env('EXT_MAIL_URL', 'smtp://mail.university.local:25'));
+  private from = env('MAIL_FROM', 'electives@university.local');
+
+  send(to: string, subject: string, text: string): Promise<void> {
+    const lines = [`HELO electives`, `MAIL FROM:<${this.from}>`, `RCPT TO:<${to}>`, 'DATA',
+      `Subject: ${subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n.`, 'QUIT'];
+    return new Promise((resolve, reject) => {
+      const sock = connect(Number(this.url.port || 25), this.url.hostname);
+      let i = 0;
+      sock.setEncoding('utf8');
+      sock.on('data', (chunk: string) => {
+        if (/^[45]\d\d/m.test(chunk)) { sock.destroy(); reject(new Error(chunk.trim())); return; }
+        if (i < lines.length) sock.write(lines[i++] + '\r\n'); else sock.end();
+      });
+      sock.on('end', () => resolve());
+      sock.on('error', reject);
+    });
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/NotificationController.ts ===
+import { Router } from '@mcs/platform';
+import type { NotificationService } from './NotificationService.ts';
+
+export class NotificationController {
+  private service: NotificationService;
+  constructor(service: NotificationService) { this.service = service; }
+
+  routes(): Router {
+    return new Router()
+      .on('POST', '/notifications/cancellation', (r) => {
+        const b = r.body as { studentIds: number[]; electiveTitle: string; reselectUntil: string };
+        return this.service.cancellation(b.studentIds, b.electiveTitle, b.reselectUntil);
+      });
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/NotificationRepository.ts ===
+import type { Db } from '@mcs/platform';
+import type { NotificationType } from '@mcs/domain';
+
+export class NotificationRepository {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async emails(studentIds: number[]): Promise<{ id: number; email: string }[]> {
+    if (studentIds.length === 0) return [];
+    return this.db.query('SELECT id, email FROM app_user WHERE id = ANY($1)', [studentIds]);
+  }
+
+  async save(studentId: number, type: NotificationType, text: string): Promise<void> {
+    await this.db.query('INSERT INTO notification (student_id, type, text, sent_at) VALUES ($1, $2, $3, now())', [studentId, type, text]);
+  }
+
+  async alreadySent(studentId: number, type: NotificationType, since: string): Promise<boolean> {
+    return (await this.db.query('SELECT 1 FROM notification WHERE student_id = $1 AND type = $2 AND sent_at >= $3', [studentId, type, since])).length > 0;
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/NotificationService.ts ===
+import type { NotificationRepository } from './NotificationRepository.ts';
+import type { MailSender } from './MailSender.ts';
+
+/** Повідомлення про скасування дисципліни й можливість повторного вибору (FR-12), нагадування (FR-15). */
+export class NotificationService {
+  private repo: NotificationRepository;
+  private mail: MailSender;
+  constructor(repo: NotificationRepository, mail: MailSender) { this.repo = repo; this.mail = mail; }
+
+  async cancellation(studentIds: number[], electiveTitle: string, reselectUntil: string) {
+    const text = `Дисципліну «${electiveTitle}» скасовано: її обрало менше студентів, ніж потрібно. ` +
+      `Повторний вибір доступний до ${reselectUntil.slice(0, 10)}.`;
+    for (const s of await this.repo.emails(studentIds)) {
+      await this.mail.send(s.email, 'Скасування вибіркової дисципліни', text);
+      await this.repo.save(s.id, 'cancellation', text);
+    }
+  }
+
+  async reminder(studentIds: number[], endDate: string, since: string) {
+    const text = `Нагадуємо: вибір дисциплін завершується ${endDate.slice(0, 10)}, а ви ще не зробили вибору.`;
+    let sent = 0;
+    for (const s of await this.repo.emails(studentIds)) {
+      if (await this.repo.alreadySent(s.id, 'reminder', since)) continue;
+      await this.mail.send(s.email, 'Нагадування про вибір дисциплін', text);
+      await this.repo.save(s.id, 'reminder', text);
+      sent++;
+    }
+    return sent;
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/ReminderScheduler.ts ===
+import { callJson, env } from '@mcs/platform';
+import type { NotificationService } from './NotificationService.ts';
+
+export const REMINDER_DAYS_BEFORE_END = 3;
+const DAY = 86_400_000;
+
+/** Щоденна перевірка: за три дні до завершення періоду вибору – нагадування студентам без вибору (UC12). */
+export class ReminderScheduler {
+  private catalogUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+  private selectionUrl = env('SELECTION_URL', 'http://selection-service:8082');
+  private service: NotificationService;
+  constructor(service: NotificationService) { this.service = service; }
+
+  static isReminderDay(endDate: Date, now: Date): boolean {
+    const days = Math.floor((Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate()) -
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / DAY);
+    return days === REMINDER_DAYS_BEFORE_END;
+  }
+
+  async tick(now = new Date()): Promise<number> {
+    let sent = 0;
+    const periods = await callJson<{ program_id: number; academic_year: string; end_date: string }[]>(this.catalogUrl, '/periods/active');
+    for (const p of periods) {
+      if (!ReminderScheduler.isReminderDay(new Date(p.end_date), now)) continue;
+      for (const course of [1, 2, 3, 4]) {
+        const students = await callJson<{ id: number }[]>(this.selectionUrl, `/selection/programs/${p.program_id}/without-choice?course=${course}`);
+        sent += await this.service.reminder(students.map((s) => s.id), p.end_date, new Date(now.getTime() - DAY).toISOString());
+      }
+    }
+    return sent;
+  }
+
+  start(): void {
+    setInterval(() => { this.tick().catch((e) => console.error('reminder tick failed:', e)); }, DAY / 24);
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { NotificationRepository } from './NotificationRepository.ts';
+import { MailSender } from './MailSender.ts';
+import { NotificationService } from './NotificationService.ts';
+import { ReminderScheduler } from './ReminderScheduler.ts';
+import { NotificationController } from './NotificationController.ts';
+
+const service = new NotificationService(new NotificationRepository(createPgDb(env('DATABASE_URL'))), new MailSender());
+new ReminderScheduler(service).start();
+serve(new NotificationController(service).routes(), Number(env('PORT', '8084')));
+=== END ===
+
+=== FILE: services/plan-service/package.json ===
+{ "name": "plan-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Індивідуальні навчальні плани: формування, підписання, затвердження",
+  "scripts": { "start": "node src/main.ts" } }
+=== END ===
+
+=== FILE: services/plan-service/src/PlanController.ts ===
+import { Router, HttpError, type Request } from '@mcs/platform';
+import type { PlanService } from './PlanService.ts';
+
+function need(req: Request, role: string) {
+  if (!req.user || req.user.role !== role) throw new HttpError(403, 'forbidden');
+  return req.user.id;
+}
+
+export class PlanController {
+  private service: PlanService;
+  constructor(service: PlanService) { this.service = service; }
+
+  routes(): Router {
+    const s = this.service;
+    return new Router()
+      .on('POST', '/plans', (r) => { need(r, 'deanOffice'); const b = r.body as { studentId: number; academicYear: string }; return s.form(b.studentId, b.academicYear); })
+      .on('POST', '/plans/:id/sign', (r) => s.sign(Number(r.params.id), need(r, 'student')))
+      .on('POST', '/plans/:id/approve', (r) => { need(r, 'dean'); return s.approve(Number(r.params.id)); });
+  }
+}
+=== END ===
+
+=== FILE: services/plan-service/src/PlanRepository.ts ===
+import type { Db } from '@mcs/platform';
+import type { PlanStatus } from '@mcs/domain';
+
+export interface PlanRow { id: number; student_id: number; academic_year: string; status: PlanStatus; signed_at: string | null; approved_at: string | null }
+
+export class PlanRepository {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async plan(id: number): Promise<PlanRow | undefined> {
+    return (await this.db.query<PlanRow>('SELECT * FROM individual_study_plan WHERE id = $1', [id]))[0];
+  }
+
+  mandatoryDisciplines(studentId: number): Promise<{ id: number }[]> {
+    return this.db.query(
+      `SELECT d.id FROM mandatory_discipline d JOIN student s ON s.program_id = d.program_id AND s.year = d.year WHERE s.id = $1`,
+      [studentId]);
+  }
+
+  async create(studentId: number, academicYear: string, disciplineIds: number[]): Promise<PlanRow> {
+    const plan = (await this.db.query<PlanRow>(
+      `INSERT INTO individual_study_plan (student_id, academic_year, status) VALUES ($1, $2, 'formed') RETURNING *`,
+      [studentId, academicYear]))[0];
+    for (const d of disciplineIds) await this.db.query('INSERT INTO plan_discipline (plan_id, discipline_id) VALUES ($1, $2)', [plan.id, d]);
+    return plan;
+  }
+
+  async sign(id: number): Promise<void> {
+    await this.db.query(`UPDATE individual_study_plan SET status = 'signed', signed_at = now() WHERE id = $1`, [id]);
+  }
+
+  async approve(id: number): Promise<void> {
+    await this.db.query(`UPDATE individual_study_plan SET status = 'approved', approved_at = now() WHERE id = $1`, [id]);
+  }
+}
+=== END ===
+
+=== FILE: services/plan-service/src/PlanService.ts ===
+import { HttpError } from '@mcs/platform';
+import type { PlanRepository } from './PlanRepository.ts';
+import type { SelectionClient } from './SelectionClient.ts';
+
+/** ІНП: формування з обов'язкових і обраних дисциплін (UC13), підписання студентом (UC14), затвердження деканом (UC15). */
+export class PlanService {
+  private repo: PlanRepository;
+  private selection: SelectionClient;
+  constructor(repo: PlanRepository, selection: SelectionClient) { this.repo = repo; this.selection = selection; }
+
+  async form(studentId: number, academicYear: string) {
+    const mandatory = (await this.repo.mandatoryDisciplines(studentId)).map((d) => d.id);
+    const electives = await this.selection.acceptedElectives(studentId);
+    return this.repo.create(studentId, academicYear, [...mandatory, ...electives]);
+  }
+
+  async sign(planId: number, studentId: number) {
+    const p = await this.require(planId);
+    if (p.student_id !== studentId) throw new HttpError(403, 'not your plan');
+    if (p.status !== 'formed') throw new HttpError(409, `plan is ${p.status}`);
+    await this.repo.sign(planId);
+  }
+
+  async approve(planId: number) {
+    const p = await this.require(planId);
+    if (p.status !== 'signed') throw new HttpError(409, 'plan must be signed by the student first');
+    await this.repo.approve(planId);
+  }
+
+  private async require(id: number) {
+    const p = await this.repo.plan(id);
+    if (!p) throw new HttpError(404, 'plan not found');
+    return p;
+  }
+}
+=== END ===
+
+=== FILE: services/plan-service/src/SelectionClient.ts ===
+import { callJson, env } from '@mcs/platform';
+
+/** Отримує результати вибору студента із selection-service. */
+export class SelectionClient {
+  private baseUrl = env('SELECTION_URL', 'http://selection-service:8082');
+
+  async acceptedElectives(studentId: number): Promise<number[]> {
+    const rows = await callJson<{ elective_id: number; status: string }[]>(this.baseUrl, `/selection/students/${studentId}/enrollments`);
+    return rows.filter((r) => r.status === 'accepted').map((r) => r.elective_id);
+  }
+}
+=== END ===
+
+=== FILE: services/plan-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { PlanRepository } from './PlanRepository.ts';
+import { SelectionClient } from './SelectionClient.ts';
+import { PlanService } from './PlanService.ts';
+import { PlanController } from './PlanController.ts';
+
+const service = new PlanService(new PlanRepository(createPgDb(env('DATABASE_URL'))), new SelectionClient());
+serve(new PlanController(service).routes(), Number(env('PORT', '8083')));
+=== END ===
+
+=== FILE: services/selection-service/package.json ===
+{ "name": "selection-service", "version": "1.0.0", "private": true, "type": "module",
+  "description": "Вибір дисциплін, перевірка норми кредитів, підсумки вибору, статистика",
+  "scripts": { "start": "node src/main.ts" } }
+=== END ===
+
+=== FILE: services/selection-service/src/CatalogClient.ts ===
+import { callJson, env } from '@mcs/platform';
+
+export interface PublishedElective {
+  id: number; title: string; ects_credits: number; semester: number; year: number; status: string;
+  min_students: number; max_students: number;
+}
+export interface PublishedCatalog {
+  catalog: { id: number; academic_year: string };
+  electives: PublishedElective[];
+  period?: { start_date: string; end_date: string };
+  creditNorm?: number;
+}
+
+/** Читає опубліковані каталоги з catalog-service. */
+export class CatalogClient {
+  private baseUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+
+  published(programId: number, academicYear: string): Promise<PublishedCatalog> {
+    return callJson(this.baseUrl, `/programs/${programId}/catalogs/${academicYear}/published`);
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/CreditNormChecker.ts ===
+/** Перевірка норми кредитів (UC07, FR-08): сума кредитів обраних дисциплін має дорівнювати нормі програми. */
+export class CreditNormChecker {
+  check(selectedCredits: number[], norm: number): { ok: boolean; total: number; missing: number } {
+    const total = selectedCredits.reduce((a, b) => a + b, 0);
+    return { ok: Math.abs(total - norm) < 1e-9, total, missing: norm - total };
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/NotificationClient.ts ===
+import { callJson, env } from '@mcs/platform';
+
+/** Надсилає повідомлення про скасовані дисципліни через notification-service (FR-12). */
+export class NotificationClient {
+  private baseUrl = env('NOTIFICATION_URL', 'http://notification-service:8084');
+
+  async notifyCancellation(studentIds: number[], electiveTitle: string, deadline: Date): Promise<void> {
+    await callJson(this.baseUrl, '/notifications/cancellation', {
+      method: 'POST', body: { studentIds, electiveTitle, reselectUntil: deadline.toISOString() },
+    });
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/ResultsCalculator.ts ===
+export interface ElectiveLimits { id: number; min_students: number; max_students: number }
+export interface Candidate { enrollmentId: number; electiveId: number; studentId: number; averageGrade: number }
+export interface Results { cancelled: number[]; confirmed: number[]; accepted: number[]; rejected: number[] }
+
+/**
+ * Підсумки вибору (UC09): дисципліни, що не набрали мінімуму, скасовуються (FR-11);
+ * у разі перевищення максимуму перевага – студентам з вищим середнім балом (FR-13).
+ */
+export class ResultsCalculator {
+  calculate(electives: ElectiveLimits[], candidates: Candidate[]): Results {
+    const r: Results = { cancelled: [], confirmed: [], accepted: [], rejected: [] };
+    for (const e of electives) {
+      const mine = candidates.filter((c) => c.electiveId === e.id);
+      if (mine.length < e.min_students) {
+        r.cancelled.push(e.id);
+        r.rejected.push(...mine.map((c) => c.enrollmentId));
+        continue;
+      }
+      r.confirmed.push(e.id);
+      const ranked = [...mine].sort((a, b) => b.averageGrade - a.averageGrade || a.studentId - b.studentId);
+      r.accepted.push(...ranked.slice(0, e.max_students).map((c) => c.enrollmentId));
+      r.rejected.push(...ranked.slice(e.max_students).map((c) => c.enrollmentId));
+    }
+    return r;
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/SelectionController.ts ===
+import { Router, HttpError, type Request } from '@mcs/platform';
+import type { SelectionService } from './SelectionService.ts';
+import type { StatisticsService } from './StatisticsService.ts';
+
+function me(req: Request, role: string): number {
+  if (!req.user || req.user.role !== role) throw new HttpError(403, 'forbidden');
+  return req.user.id;
+}
+
+export class SelectionController {
+  private selection: SelectionService;
+  private statistics: StatisticsService;
+  constructor(selection: SelectionService, statistics: StatisticsService) { this.selection = selection; this.statistics = statistics; }
+
+  routes(): Router {
+    const s = this.selection, st = this.statistics;
+    type Choice = { academicYear: string; electiveIds: number[] };
+    return new Router()
+      .on('GET', '/selection/:year/available', (r) => s.available(me(r, 'student'), r.params.year))
+      .on('PUT', '/selection/choice', (r) => { const b = r.body as Choice; return s.submit(me(r, 'student'), b.academicYear, b.electiveIds); })
+      .on('PUT', '/selection/reselection', (r) => { const b = r.body as Choice; return s.reselect(me(r, 'student'), b.academicYear, b.electiveIds); })
+      .on('POST', '/selection/programs/:programId/:year/finalize', (r) => s.finalize(Number(r.params.programId), r.params.year))
+      .on('GET', '/selection/programs/:programId/:year/statistics', (r) => { me(r, 'deanOffice'); return st.summary(Number(r.params.programId), r.params.year, Number(r.query.get('course'))); })
+      .on('GET', '/selection/programs/:programId/without-choice', (r) => st.studentsWithoutChoice(Number(r.params.programId), Number(r.query.get('course'))))
+      .on('GET', '/selection/group-lists', (r) => st.groupLists(me(r, 'teacher')))
+      .on('GET', '/selection/students/:id/enrollments', (r) => s.enrollments(Number(r.params.id)));
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/SelectionRepository.ts ===
+import type { Db } from '@mcs/platform';
+import type { EnrollmentStatus } from '@mcs/domain';
+
+export interface StudentRow { id: number; program_id: number; year: number; average_grade: number; email: string }
+export interface EnrollmentRow { id: number; student_id: number; elective_id: number; status: EnrollmentStatus; enrolled_at: string; group_id: number | null }
+
+export class SelectionRepository {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async student(id: number): Promise<StudentRow | undefined> {
+    return (await this.db.query<StudentRow>(
+      'SELECT s.id, s.program_id, s.year, s.average_grade, u.email FROM student s JOIN app_user u ON u.id = s.id WHERE s.id = $1', [id]))[0];
+  }
+
+  enrollmentsOfStudent(studentId: number): Promise<EnrollmentRow[]> {
+    return this.db.query<EnrollmentRow>('SELECT * FROM enrollment WHERE student_id = $1', [studentId]);
+  }
+
+  enrollmentsOfCatalog(catalogId: number): Promise<(EnrollmentRow & { average_grade: number })[]> {
+    return this.db.query(
+      `SELECT e.*, s.average_grade FROM enrollment e
+         JOIN elective_discipline d ON d.id = e.elective_id JOIN student s ON s.id = e.student_id
+       WHERE d.catalog_id = $1`, [catalogId]);
+  }
+
+  async replaceChoice(studentId: number, electiveIds: number[]): Promise<void> {
+    await this.db.query(`DELETE FROM enrollment WHERE student_id = $1 AND status = 'submitted'`, [studentId]);
+    for (const id of electiveIds) {
+      await this.db.query(
+        `INSERT INTO enrollment (student_id, elective_id, status, enrolled_at) VALUES ($1, $2, 'submitted', now())`, [studentId, id]);
+    }
+  }
+
+  async setEnrollmentStatus(id: number, status: EnrollmentStatus): Promise<void> {
+    await this.db.query('UPDATE enrollment SET status = $2 WHERE id = $1', [id, status]);
+  }
+
+  async cancelElective(electiveId: number): Promise<void> {
+    await this.db.query(`UPDATE elective_discipline SET status = 'cancelled' WHERE id = $1`, [electiveId]);
+  }
+
+  async confirmElective(electiveId: number): Promise<void> {
+    await this.db.query(`UPDATE elective_discipline SET status = 'confirmed' WHERE id = $1`, [electiveId]);
+  }
+
+  studentsWithoutChoice(programId: number, year: number): Promise<StudentRow[]> {
+    return this.db.query<StudentRow>(
+      `SELECT s.id, s.program_id, s.year, s.average_grade, u.email FROM student s JOIN app_user u ON u.id = s.id
+       WHERE s.program_id = $1 AND s.year = $2 AND NOT EXISTS (SELECT 1 FROM enrollment e WHERE e.student_id = s.id)`,
+      [programId, year]);
+  }
+
+  groupLists(teacherId: number): Promise<{ elective_id: number; group_number: string | null; student_id: number; full_name: string }[]> {
+    return this.db.query(
+      `SELECT e.elective_id, g.number AS group_number, e.student_id, u.full_name FROM enrollment e
+         JOIN elective_discipline d ON d.id = e.elective_id JOIN app_user u ON u.id = e.student_id
+         LEFT JOIN study_group g ON g.id = e.group_id
+       WHERE d.teacher_id = $1 AND e.status = 'accepted' ORDER BY e.elective_id, g.number, u.full_name`, [teacherId]);
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/SelectionService.ts ===
+import { HttpError } from '@mcs/platform';
+import type { SelectionRepository } from './SelectionRepository.ts';
+import type { CatalogClient } from './CatalogClient.ts';
+import type { NotificationClient } from './NotificationClient.ts';
+import type { CreditNormChecker } from './CreditNormChecker.ts';
+import type { ResultsCalculator } from './ResultsCalculator.ts';
+
+/** Додає n робочих днів (без субот і неділь). */
+export function addWorkingDays(from: Date, n: number): Date {
+  const d = new Date(from);
+  while (n > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const wd = d.getUTCDay();
+    if (wd !== 0 && wd !== 6) n--;
+  }
+  return d;
+}
+
+export const RESELECTION_WORKING_DAYS = 5;
+
+/** Вибір дисциплін студентом (UC05, UC06, UC10) і підбиття підсумків (UC09). */
+export class SelectionService {
+  private repo: SelectionRepository;
+  private catalogs: CatalogClient;
+  private notifications: NotificationClient;
+  private checker: CreditNormChecker;
+  private calculator: ResultsCalculator;
+
+  constructor(repo: SelectionRepository, catalogs: CatalogClient, notifications: NotificationClient,
+    checker: CreditNormChecker, calculator: ResultsCalculator) {
+    this.repo = repo; this.catalogs = catalogs; this.notifications = notifications;
+    this.checker = checker; this.calculator = calculator;
+  }
+
+  async available(studentId: number, academicYear: string) {
+    const st = await this.requireStudent(studentId);
+    const pub = await this.catalogs.published(st.program_id, academicYear);
+    return pub.electives.filter((e) => e.year === st.year && e.status !== 'cancelled');
+  }
+
+  async submit(studentId: number, academicYear: string, electiveIds: number[], now = new Date()) {
+    const st = await this.requireStudent(studentId);
+    const pub = await this.catalogs.published(st.program_id, academicYear);
+    if (!pub.period || now < new Date(pub.period.start_date) || now > new Date(pub.period.end_date)) {
+      throw new HttpError(409, 'selection period is closed');
+    }
+    await this.validateAndSave(st.id, st.year, pub, electiveIds);
+  }
+
+  async reselect(studentId: number, academicYear: string, electiveIds: number[], now = new Date()) {
+    const st = await this.requireStudent(studentId);
+    const pub = await this.catalogs.published(st.program_id, academicYear);
+    const hadCancelled = (await this.repo.enrollmentsOfStudent(studentId)).some((e) => e.status === 'cancelled');
+    if (!hadCancelled || !pub.period) throw new HttpError(409, 'reselection is not available');
+    if (now > addWorkingDays(new Date(pub.period.end_date), RESELECTION_WORKING_DAYS)) throw new HttpError(409, 'reselection window is over');
+    await this.validateAndSave(st.id, st.year, pub, electiveIds);
+  }
+
+  enrollments(studentId: number) {
+    return this.repo.enrollmentsOfStudent(studentId);
+  }
+
+  async finalize(programId: number, academicYear: string, now = new Date()) {
+    const pub = await this.catalogs.published(programId, academicYear);
+    const rows = await this.repo.enrollmentsOfCatalog(pub.catalog.id);
+    const res = this.calculator.calculate(pub.electives, rows.map((e) => ({
+      enrollmentId: e.id, electiveId: e.elective_id, studentId: e.student_id, averageGrade: e.average_grade })));
+    for (const id of res.accepted) await this.repo.setEnrollmentStatus(id, 'accepted');
+    for (const id of res.rejected) await this.repo.setEnrollmentStatus(id, 'rejected');
+    for (const id of res.confirmed) await this.repo.confirmElective(id);
+    const deadline = addWorkingDays(now, RESELECTION_WORKING_DAYS);
+    for (const id of res.cancelled) {
+      await this.repo.cancelElective(id);
+      const affected = rows.filter((e) => e.elective_id === id);
+      for (const e of affected) await this.repo.setEnrollmentStatus(e.id, 'cancelled');
+      const title = pub.electives.find((e) => e.id === id)?.title ?? String(id);
+      if (affected.length) await this.notifications.notifyCancellation(affected.map((e) => e.student_id), title, deadline);
+    }
+    return res;
+  }
+
+  private async validateAndSave(studentId: number, year: number, pub: Awaited<ReturnType<CatalogClient['published']>>, ids: number[]) {
+    const chosen = pub.electives.filter((e) => ids.includes(e.id) && e.year === year && e.status !== 'cancelled');
+    if (chosen.length !== new Set(ids).size) throw new HttpError(400, 'unknown or unavailable discipline');
+    const check = this.checker.check(chosen.map((e) => e.ects_credits), pub.creditNorm ?? 0);
+    if (!check.ok) throw new HttpError(422, `credit norm not met: ${check.total} of ${pub.creditNorm}`);
+    await this.repo.replaceChoice(studentId, ids);
+  }
+
+  private async requireStudent(id: number) {
+    const st = await this.repo.student(id);
+    if (!st) throw new HttpError(404, 'student not found');
+    return st;
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/StatisticsService.ts ===
+import type { SelectionRepository } from './SelectionRepository.ts';
+import type { CatalogClient } from './CatalogClient.ts';
+
+/** Статистика вибору для деканату (UC11, FR-14) і списки груп для викладача (UC16, FR-18). */
+export class StatisticsService {
+  private repo: SelectionRepository;
+  private catalogs: CatalogClient;
+  constructor(repo: SelectionRepository, catalogs: CatalogClient) { this.repo = repo; this.catalogs = catalogs; }
+
+  async summary(programId: number, academicYear: string, year: number) {
+    const pub = await this.catalogs.published(programId, academicYear);
+    const rows = await this.repo.enrollmentsOfCatalog(pub.catalog.id);
+    const counts = pub.electives.map((e) => ({ electiveId: e.id, title: e.title,
+      students: rows.filter((r) => r.elective_id === e.id && r.status !== 'cancelled').length }));
+    const withoutChoice = await this.repo.studentsWithoutChoice(programId, year);
+    return { counts, withoutChoice: withoutChoice.map((s) => s.id) };
+  }
+
+  studentsWithoutChoice(programId: number, year: number) {
+    return this.repo.studentsWithoutChoice(programId, year);
+  }
+
+  groupLists(teacherId: number) {
+    return this.repo.groupLists(teacherId);
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { SelectionRepository } from './SelectionRepository.ts';
+import { CatalogClient } from './CatalogClient.ts';
+import { NotificationClient } from './NotificationClient.ts';
+import { CreditNormChecker } from './CreditNormChecker.ts';
+import { ResultsCalculator } from './ResultsCalculator.ts';
+import { SelectionService } from './SelectionService.ts';
+import { StatisticsService } from './StatisticsService.ts';
+import { SelectionController } from './SelectionController.ts';
+
+const repo = new SelectionRepository(createPgDb(env('DATABASE_URL')));
+const catalogs = new CatalogClient();
+const selection = new SelectionService(repo, catalogs, new NotificationClient(), new CreditNormChecker(), new ResultsCalculator());
+const controller = new SelectionController(selection, new StatisticsService(repo, catalogs));
+serve(controller.routes(), Number(env('PORT', '8082')));
+=== END ===
+
+=== FILE: tests/catalog.test.ts ===
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CatalogService } from '../services/catalog-service/src/CatalogService.ts';
+import { CatalogRepository } from '../services/catalog-service/src/CatalogRepository.ts';
+import { fakeDb } from './fakes.ts';
+
+const catalog = (status: string) => fakeDb([['FROM discipline_catalog WHERE id', [{ id: 1, program_id: 1, academic_year: '2027-2028', status }]]]);
+
+test('погодження лише чернетки, публікація лише погодженого (FR-03, FR-04)', async () => {
+  await new CatalogService(new CatalogRepository(catalog('draft'))).approve(1);
+  await assert.rejects(new CatalogService(new CatalogRepository(catalog('draft'))).publish(1), /expected approved/);
+  await new CatalogService(new CatalogRepository(catalog('approved'))).publish(1);
+});
+
+test('дисципліни додаються лише до чернетки; min ≤ max (FR-01, FR-02)', async () => {
+  const e = { title: 'X', ects_credits: 5, semester: 5, description: '', min_students: 30, max_students: 10, year: 3, teacher_id: 1 };
+  await assert.rejects(new CatalogService(new CatalogRepository(catalog('draft'))).addElective(1, e), /minStudents/);
+  await assert.rejects(new CatalogService(new CatalogRepository(catalog('published'))).addElective(1, { ...e, min_students: 5 }), /draft/);
+});
+
+test('період вибору: початок раніше за кінець (FR-10)', async () => {
+  await assert.rejects(new CatalogService(new CatalogRepository(catalog('draft'))).setPeriod(1, '2027-05-01', '2027-04-01'), /precede/);
+});
+=== END ===
+
+=== FILE: tests/fakes.ts ===
+import type { Db } from '@mcs/platform';
+
+/** Db-заглушка: повертає задані відповіді за фрагментом SQL і запам'ятовує всі запити. */
+export function fakeDb(answers: [fragment: string, rows: unknown[]][] = []): Db & { log: [string, unknown[]][] } {
+  const log: [string, unknown[]][] = [];
+  return {
+    log,
+    async query<T>(sql: string, params: unknown[] = []): Promise<T[]> {
+      log.push([sql, params]);
+      const hit = answers.find(([f]) => sql.includes(f));
+      return (hit ? hit[1] : []) as T[];
+    },
+  };
+}
+=== END ===
+
+=== FILE: tests/plan-notification-gateway.test.ts ===
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PlanService } from '../services/plan-service/src/PlanService.ts';
+import { PlanRepository } from '../services/plan-service/src/PlanRepository.ts';
+import type { SelectionClient } from '../services/plan-service/src/SelectionClient.ts';
+import { ReminderScheduler } from '../services/notification-service/src/ReminderScheduler.ts';
+import { ApiRouter } from '../gateway/src/ApiRouter.ts';
+import { AuditLogger } from '../gateway/src/AuditLogger.ts';
+import { fakeDb } from './fakes.ts';
+
+test('ІНП: обов\'язкові + прийняті вибіркові; затвердження після підпису (FR-16, FR-24)', async () => {
+  const db = fakeDb([['FROM mandatory_discipline', [{ id: 101 }, { id: 102 }]], ['INSERT INTO individual_study_plan', [{ id: 9 }]],
+    ['FROM individual_study_plan WHERE id', [{ id: 9, student_id: 5, status: 'formed' }]]]);
+  const s = new PlanService(new PlanRepository(db), { acceptedElectives: async () => [7] } as unknown as SelectionClient);
+  await s.form(5, '2027-2028');
+  assert.deepEqual(db.log.filter(([q]) => q.startsWith('INSERT INTO plan_discipline')).map(([, p]) => p[1]), [101, 102, 7]);
+  await assert.rejects(s.approve(9), /signed/);
+  await assert.rejects(s.sign(9, 6), /not your plan/);
+});
+
+test('нагадування за три дні до завершення (FR-15)', () => {
+  assert.equal(ReminderScheduler.isReminderDay(new Date('2027-04-30T20:00:00Z'), new Date('2027-04-27T08:00:00Z')), true);
+  assert.equal(ReminderScheduler.isReminderDay(new Date('2027-04-30T20:00:00Z'), new Date('2027-04-28T08:00:00Z')), false);
+});
+
+test('шлюз: маршрутизація й журналювання змін (NFR-04)', () => {
+  const r = new ApiRouter();
+  assert.equal(r.resolve('/api/selection/2027-2028/available')?.href, 'http://selection-service:8082/selection/2027-2028/available');
+  assert.equal(r.resolve('/api/unknown'), null);
+  assert.equal(AuditLogger.isChange('PUT'), true);
+  assert.equal(AuditLogger.isChange('GET'), false);
+});
+=== END ===
+
+=== FILE: tests/selection.test.ts ===
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CreditNormChecker } from '../services/selection-service/src/CreditNormChecker.ts';
+import { ResultsCalculator } from '../services/selection-service/src/ResultsCalculator.ts';
+import { SelectionService, addWorkingDays } from '../services/selection-service/src/SelectionService.ts';
+import { SelectionRepository } from '../services/selection-service/src/SelectionRepository.ts';
+import type { CatalogClient, PublishedCatalog } from '../services/selection-service/src/CatalogClient.ts';
+import type { NotificationClient } from '../services/selection-service/src/NotificationClient.ts';
+import { fakeDb } from './fakes.ts';
+
+test('норма кредитів: сума має дорівнювати нормі (FR-08)', () => {
+  const c = new CreditNormChecker();
+  assert.equal(c.check([5, 5, 4], 14).ok, true);
+  assert.deepEqual(c.check([5, 4], 14), { ok: false, total: 9, missing: 5 });
+});
+
+test('підсумки: скасування за мінімумом і перевага вищого балу (FR-11, FR-13)', () => {
+  const r = new ResultsCalculator().calculate(
+    [{ id: 1, min_students: 2, max_students: 2 }, { id: 2, min_students: 3, max_students: 30 }],
+    [
+      { enrollmentId: 10, electiveId: 1, studentId: 1, averageGrade: 70 },
+      { enrollmentId: 11, electiveId: 1, studentId: 2, averageGrade: 95 },
+      { enrollmentId: 12, electiveId: 1, studentId: 3, averageGrade: 88 },
+      { enrollmentId: 20, electiveId: 2, studentId: 1, averageGrade: 70 },
+    ]);
+  assert.deepEqual(r.cancelled, [2]);
+  assert.deepEqual(r.confirmed, [1]);
+  assert.deepEqual(r.accepted, [11, 12]);
+  assert.deepEqual(r.rejected.sort(), [10, 20]);
+});
+
+test('п\'ять робочих днів без вихідних (FR-12)', () => {
+  assert.equal(addWorkingDays(new Date('2027-05-14T12:00:00Z'), 5).toISOString().slice(0, 10), '2027-05-21');
+});
+
+const published: PublishedCatalog = {
+  catalog: { id: 7, academic_year: '2027-2028' },
+  electives: [
+    { id: 1, title: 'A', ects_credits: 5, semester: 5, year: 3, status: 'offered', min_students: 1, max_students: 9 },
+    { id: 2, title: 'B', ects_credits: 5, semester: 6, year: 3, status: 'offered', min_students: 1, max_students: 9 },
+    { id: 3, title: 'C', ects_credits: 4, semester: 6, year: 2, status: 'offered', min_students: 1, max_students: 9 },
+  ],
+  period: { start_date: '2027-04-01', end_date: '2027-04-30' },
+  creditNorm: 10,
+};
+
+function service(db = fakeDb([['FROM student s', [{ id: 5, program_id: 1, year: 3, average_grade: 90, email: 'x@u' }]]])) {
+  const catalogs = { published: async () => published } as unknown as CatalogClient;
+  const notifications = { notifyCancellation: async () => {} } as unknown as NotificationClient;
+  return { db, s: new SelectionService(new SelectionRepository(db), catalogs, notifications, new CreditNormChecker(), new ResultsCalculator()) };
+}
+
+test('доступні лише дисципліни курсу студента (FR-06)', async () => {
+  const { s } = service();
+  assert.deepEqual((await s.available(5, '2027-2028')).map((e) => e.id), [1, 2]);
+});
+
+test('подання вибору: період і норма кредитів (FR-07-FR-09)', async () => {
+  const { s, db } = service();
+  await s.submit(5, '2027-2028', [1, 2], new Date('2027-04-10'));
+  assert.equal(db.log.filter(([q]) => q.startsWith('INSERT INTO enrollment')).length, 2);
+  await assert.rejects(s.submit(5, '2027-2028', [1], new Date('2027-04-10')), /credit norm/);
+  await assert.rejects(s.submit(5, '2027-2028', [1, 2], new Date('2027-05-10')), /closed/);
+  await assert.rejects(s.submit(5, '2027-2028', [1, 3], new Date('2027-04-10')), /unavailable/);
+});
+=== END ===
+

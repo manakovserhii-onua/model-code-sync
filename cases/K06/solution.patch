@@ -1,0 +1,24 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..dd17f83 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -19,6 +19,9 @@ class "Студент" as Student {
+   year : number
+   averageGrade : number
+ }
++abstract class "Працівник" as Employee {
++  department : string
++}
+ class "Викладач" as Teacher {
+   position : string
+ }
+@@ -72,7 +75,8 @@ class "ЗаписЖурналу" as AuditRecord {
+ }
+ 
+ User <|-- Student
+-User <|-- Teacher
++User <|-- Employee
++Employee <|-- Teacher
+ Discipline <|-- ElectiveDiscipline
+ Discipline <|-- MandatoryDiscipline
+ 

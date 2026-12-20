@@ -1,0 +1,33 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..020c69d 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -50,6 +50,7 @@ class "ПеріодВибору" as SelectionPeriod {
+ class "ЗаписНаДисципліну" as Enrollment {
+   enrolledAt : Date
+   status : EnrollmentStatus
++  waitlistPosition : number [0..1]
+ }
+ class "Група" as StudyGroup {
+   number : string
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..380bbcc 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -44,6 +44,7 @@ workspace "Електронний деканат" "Підсистема вибо
+                 statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"
+                 creditNormChecker = component "CreditNormChecker" "Перевірка норми кредитів" "TypeScript"
+                 resultsCalculator = component "ResultsCalculator" "Скасування за мінімумом, відбір за середнім балом" "TypeScript"
++                waitlistManager = component "WaitlistManager" "Черга очікування на переповнені дисципліни" "TypeScript"
+                 selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"
+                 catalogClient = component "CatalogClient" "Читання опублікованих каталогів" "TypeScript"
+                 notificationClient = component "NotificationClient" "Повідомлення про скасування" "TypeScript"
+@@ -107,6 +108,8 @@ workspace "Електронний деканат" "Підсистема вибо
+         selectionLogic -> notificationClient "Викликає"
+         selectionLogic -> creditNormChecker "Викликає"
+         selectionLogic -> resultsCalculator "Викликає"
++        selectionLogic -> waitlistManager "Викликає"
++        waitlistManager -> db "Читає й пише" "SQL"
+         statisticsService -> selectionRepository "Викликає"
+         statisticsService -> catalogClient "Викликає"
+         selectionRepository -> db "Читає й пише" "SQL"

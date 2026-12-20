@@ -1,0 +1,32 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..8e8a7d6 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -14,8 +14,6 @@ CREATE TABLE elective_discipline (id int PRIMARY KEY DEFAULT nextval('mandatory_
+   catalog_id int NOT NULL REFERENCES discipline_catalog ON DELETE CASCADE, title text NOT NULL, ects_credits numeric(3,1) NOT NULL,
+   semester int NOT NULL, description text NOT NULL DEFAULT '', min_students int NOT NULL, max_students int NOT NULL,
+   year int NOT NULL, status text NOT NULL DEFAULT 'offered', teacher_id int NOT NULL REFERENCES teacher);
+-CREATE TABLE elective_program (elective_id int REFERENCES elective_discipline ON DELETE CASCADE,
+-  program_id int REFERENCES educational_program, PRIMARY KEY (elective_id, program_id));
+ CREATE TABLE study_group (id serial PRIMARY KEY, elective_id int NOT NULL REFERENCES elective_discipline ON DELETE CASCADE, number text NOT NULL);
+ CREATE TABLE enrollment (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, elective_id int NOT NULL REFERENCES elective_discipline,
+   status text NOT NULL, enrolled_at timestamptz NOT NULL, group_id int REFERENCES study_group);
+diff --git a/packages/domain/src/ElectiveDiscipline.ts b/packages/domain/src/ElectiveDiscipline.ts
+index b25166a..a646ef6 100644
+--- a/packages/domain/src/ElectiveDiscipline.ts
++++ b/packages/domain/src/ElectiveDiscipline.ts
+@@ -2,7 +2,6 @@ import { Discipline } from './Discipline.ts';
+ import type { Teacher } from './Teacher.ts';
+ import type { StudyGroup } from './StudyGroup.ts';
+ import type { Enrollment } from './Enrollment.ts';
+-import type { EducationalProgram } from './EducationalProgram.ts';
+ 
+ export type ElectiveStatus = 'offered' | 'confirmed' | 'cancelled';
+ 
+@@ -17,6 +16,4 @@ export class ElectiveDiscipline extends Discipline {
+   /** @inverse 1 */
+   groups!: StudyGroup[];
+   enrollments!: Enrollment[];
+-  /** @inverse * */
+-  programs!: EducationalProgram[];
+ }

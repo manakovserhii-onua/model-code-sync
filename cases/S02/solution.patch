@@ -1,0 +1,41 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..55bde68 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -14,6 +14,7 @@ class "Користувач" as User {
+   fullName : string
+   role : UserRole
+   email : string
++  language : Language
+ }
+ class "Студент" as Student {
+   year : number
+@@ -62,7 +63,7 @@ class "ІндивідуальнийНавчальнийПлан" as IndividualSt
+ }
+ class "Повідомлення" as Notification {
+   type : NotificationType
+-  text : string
++  body : string
+   sentAt : Date
+ }
+ class "ЗаписЖурналу" as AuditRecord {
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..e973e4f 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -60,6 +60,7 @@ workspace "Електронний деканат" "Підсистема вибо
+                 reminderScheduler = component "ReminderScheduler" "Нагадування за три дні до завершення вибору" "TypeScript"
+                 notificationRepository = component "NotificationRepository" "Доступ до повідомлень" "TypeScript"
+                 mailSender = component "MailSender" "Надсилання листів" "TypeScript"
++                translator = component "Translator" "Тексти повідомлень українською та англійською" "TypeScript"
+             }
+             integrationService = container "integration-service" "Імпорт контингенту й експорт до розкладу" "Node.js, TypeScript" {
+                 integrationController = component "IntegrationController" "HTTP-маршрути інтеграції" "TypeScript"
+@@ -122,6 +123,7 @@ workspace "Електронний деканат" "Підсистема вибо
+         notificationController -> notificationLogic "Викликає"
+         notificationLogic -> notificationRepository "Викликає"
+         notificationLogic -> mailSender "Викликає"
++        notificationLogic -> translator "Викликає"
+         reminderScheduler -> notificationLogic "Викликає"
+         reminderScheduler -> catalogService "Читає активні періоди" "HTTP/JSON"
+         reminderScheduler -> selectionService "Читає студентів без вибору" "HTTP/JSON"

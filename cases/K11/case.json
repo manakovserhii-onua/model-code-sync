@@ -1,0 +1,22 @@
+{
+  "id": "K11",
+  "changed": "model",
+  "update": "code",
+  "level": "Class",
+  "type": "асоціацію вилучено",
+  "title": "ElectiveDiscipline * – * EducationalProgram",
+  "expected": [
+    {
+      "category": "association",
+      "key": "EducationalProgram -- ElectiveDiscipline",
+      "code": {
+        "a": "EducationalProgram",
+        "multA": "*",
+        "b": "ElectiveDiscipline",
+        "multB": "*",
+        "kind": "association"
+      },
+      "model": null
+    }
+  ]
+}

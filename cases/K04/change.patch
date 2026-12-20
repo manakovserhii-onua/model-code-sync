@@ -1,0 +1,41 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..f97c2a2 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -14,6 +14,8 @@ CREATE TABLE elective_discipline (id int PRIMARY KEY DEFAULT nextval('mandatory_
+   catalog_id int NOT NULL REFERENCES discipline_catalog ON DELETE CASCADE, title text NOT NULL, ects_credits numeric(3,1) NOT NULL,
+   semester int NOT NULL, description text NOT NULL DEFAULT '', min_students int NOT NULL, max_students int NOT NULL,
+   year int NOT NULL, status text NOT NULL DEFAULT 'offered', teacher_id int NOT NULL REFERENCES teacher);
++CREATE TABLE elective_teacher (elective_id int REFERENCES elective_discipline ON DELETE CASCADE,
++  teacher_id int REFERENCES teacher, PRIMARY KEY (elective_id, teacher_id));
+ CREATE TABLE elective_program (elective_id int REFERENCES elective_discipline ON DELETE CASCADE,
+   program_id int REFERENCES educational_program, PRIMARY KEY (elective_id, program_id));
+ CREATE TABLE study_group (id serial PRIMARY KEY, elective_id int NOT NULL REFERENCES elective_discipline ON DELETE CASCADE, number text NOT NULL);
+diff --git a/packages/domain/src/ElectiveDiscipline.ts b/packages/domain/src/ElectiveDiscipline.ts
+index b25166a..ff141f5 100644
+--- a/packages/domain/src/ElectiveDiscipline.ts
++++ b/packages/domain/src/ElectiveDiscipline.ts
+@@ -13,7 +13,7 @@ export class ElectiveDiscipline extends Discipline {
+   maxStudents!: number;
+   year!: number;
+   status!: ElectiveStatus;
+-  teacher!: Teacher;
++  teachers!: Teacher[];
+   /** @inverse 1 */
+   groups!: StudyGroup[];
+   enrollments!: Enrollment[];
+diff --git a/services/selection-service/src/SelectionRepository.ts b/services/selection-service/src/SelectionRepository.ts
+index 79fde8c..b22ae73 100644
+--- a/services/selection-service/src/SelectionRepository.ts
++++ b/services/selection-service/src/SelectionRepository.ts
+@@ -54,8 +54,8 @@ export class SelectionRepository {
+   groupLists(teacherId: number): Promise<{ elective_id: number; group_number: string | null; student_id: number; full_name: string }[]> {
+     return this.db.query(
+       `SELECT e.elective_id, g.number AS group_number, e.student_id, u.full_name FROM enrollment e
+-         JOIN elective_discipline d ON d.id = e.elective_id JOIN app_user u ON u.id = e.student_id
++         JOIN elective_teacher t ON t.elective_id = e.elective_id JOIN app_user u ON u.id = e.student_id
+          LEFT JOIN study_group g ON g.id = e.group_id
+-       WHERE d.teacher_id = $1 AND e.status = 'accepted' ORDER BY e.elective_id, g.number, u.full_name`, [teacherId]);
++       WHERE t.teacher_id = $1 AND e.status = 'accepted' ORDER BY e.elective_id, g.number, u.full_name`, [teacherId]);
+   }
+ }

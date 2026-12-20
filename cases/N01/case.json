@@ -1,0 +1,9 @@
+{
+  "id": "N01",
+  "changed": "code",
+  "update": "model",
+  "level": "Neutral",
+  "type": "нейтральна зміна",
+  "title": "Рефакторинг тіла ResultsCalculator.calculate",
+  "expected": []
+}

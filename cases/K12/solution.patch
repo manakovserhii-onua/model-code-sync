@@ -1,0 +1,26 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..759ebef 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -11,7 +11,7 @@ CREATE TABLE selection_period (catalog_id int PRIMARY KEY REFERENCES discipline_
+ CREATE TABLE mandatory_discipline (id serial PRIMARY KEY, program_id int NOT NULL REFERENCES educational_program, year int NOT NULL,
+   title text NOT NULL, ects_credits numeric(3,1) NOT NULL, semester int NOT NULL);
+ CREATE TABLE elective_discipline (id int PRIMARY KEY DEFAULT nextval('mandatory_discipline_id_seq'),
+-  catalog_id int NOT NULL REFERENCES discipline_catalog ON DELETE CASCADE, title text NOT NULL, ects_credits numeric(3,1) NOT NULL,
++  catalog_id int NOT NULL REFERENCES discipline_catalog, title text NOT NULL, ects_credits numeric(3,1) NOT NULL,
+   semester int NOT NULL, description text NOT NULL DEFAULT '', min_students int NOT NULL, max_students int NOT NULL,
+   year int NOT NULL, status text NOT NULL DEFAULT 'offered', teacher_id int NOT NULL REFERENCES teacher);
+ CREATE TABLE elective_program (elective_id int REFERENCES elective_discipline ON DELETE CASCADE,
+diff --git a/packages/domain/src/DisciplineCatalog.ts b/packages/domain/src/DisciplineCatalog.ts
+index 77992fd..7202430 100644
+--- a/packages/domain/src/DisciplineCatalog.ts
++++ b/packages/domain/src/DisciplineCatalog.ts
+@@ -10,7 +10,7 @@ export class DisciplineCatalog {
+   academicYear!: string;
+   status!: CatalogStatus;
+   program!: EducationalProgram;
+-  /** @composition @inverse 1 */
++  /** @inverse 1 */
+   electives!: ElectiveDiscipline[];
+   /** @inverse 1 */
+   selectionPeriod!: SelectionPeriod;

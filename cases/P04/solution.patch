@@ -1,0 +1,52 @@
+diff --git a/services/notification-service/src/MailSender.ts b/services/notification-service/src/EmailGateway.ts
+similarity index 97%
+rename from services/notification-service/src/MailSender.ts
+rename to services/notification-service/src/EmailGateway.ts
+index c795447..7181b69 100644
+--- a/services/notification-service/src/MailSender.ts
++++ b/services/notification-service/src/EmailGateway.ts
+@@ -2,7 +2,7 @@ import { connect } from 'node:net';
+ import { env } from '@mcs/platform';
+ 
+ /** Надсилання листів через поштовий сервер університету (SMTP, без автентифікації у внутрішній мережі). */
+-export class MailSender {
++export class EmailGateway {
+   private url = new URL(env('EXT_MAIL_URL', 'smtp://mail.university.local:25'));
+   private from = env('MAIL_FROM', 'electives@university.local');
+ 
+diff --git a/services/notification-service/src/NotificationService.ts b/services/notification-service/src/NotificationService.ts
+index 47a524a..484f372 100644
+--- a/services/notification-service/src/NotificationService.ts
++++ b/services/notification-service/src/NotificationService.ts
+@@ -1,11 +1,11 @@
+ import type { NotificationRepository } from './NotificationRepository.ts';
+-import type { MailSender } from './MailSender.ts';
++import type { EmailGateway } from './EmailGateway.ts';
+ 
+ /** Повідомлення про скасування дисципліни й можливість повторного вибору (FR-12), нагадування (FR-15). */
+ export class NotificationService {
+   private repo: NotificationRepository;
+-  private mail: MailSender;
+-  constructor(repo: NotificationRepository, mail: MailSender) { this.repo = repo; this.mail = mail; }
++  private mail: EmailGateway;
++  constructor(repo: NotificationRepository, mail: EmailGateway) { this.repo = repo; this.mail = mail; }
+ 
+   async cancellation(studentIds: number[], electiveTitle: string, reselectUntil: string) {
+     const text = `Дисципліну «${electiveTitle}» скасовано: її обрало менше студентів, ніж потрібно. ` +
+diff --git a/services/notification-service/src/main.ts b/services/notification-service/src/main.ts
+index 7c4f2ec..e61698f 100644
+--- a/services/notification-service/src/main.ts
++++ b/services/notification-service/src/main.ts
+@@ -1,10 +1,10 @@
+ import { serve, createPgDb, env } from '@mcs/platform';
+ import { NotificationRepository } from './NotificationRepository.ts';
+-import { MailSender } from './MailSender.ts';
++import { EmailGateway } from './EmailGateway.ts';
+ import { NotificationService } from './NotificationService.ts';
+ import { ReminderScheduler } from './ReminderScheduler.ts';
+ import { NotificationController } from './NotificationController.ts';
+ 
+-const service = new NotificationService(new NotificationRepository(createPgDb(env('DATABASE_URL'))), new MailSender());
++const service = new NotificationService(new NotificationRepository(createPgDb(env('DATABASE_URL'))), new EmailGateway());
+ new ReminderScheduler(service).start();
+ serve(new NotificationController(service).routes(), Number(env('PORT', '8084')));

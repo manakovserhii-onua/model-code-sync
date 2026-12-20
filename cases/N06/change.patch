@@ -1,0 +1,15 @@
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..ae3f686 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -144,6 +144,10 @@ workspace "Електронний деканат" "Підсистема вибо
+         }
+         container electives "Containers" {
+             include *
++            autoLayout tb
++        }
++        container electives "Backend" {
++            include gateway catalogService selectionService planService notificationService integrationService db
+             autoLayout lr
+         }
+         component gateway "Gateway" {

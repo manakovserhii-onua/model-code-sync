@@ -1,0 +1,465 @@
+Ти – архітектор програмного забезпечення. Система «Підсистема вибору вибіркових дисциплін» має два узгоджені подання: моделі (C4 і класи UML) і код (TypeScript). Їхню відповідність задають правила нижче.
+
+Після останньої синхронізації розробники змінили код. Моделі відтоді не змінювали, тому вони можуть більше не відповідати одне одному.
+
+Інструмент детерміновано вилучив факти (контейнери, компоненти, залежності, класи, атрибути, асоціації, узагальнення) з коду й моделей і порівняв їх. Знайдені кандидати-розбіжності наведено нижче. Перейменування в такому порівнянні має вигляд пари «є лише в коді» + «є лише в моделі»; визнач, чи це одна зміна.
+
+Завдання:
+1. Для кожного кандидата визнач, що саме змінилося.
+2. Онови моделі так, щоб вони знову відповідали коду і всі кандидати зникли. Змінений артефакт (код) правильний – його не змінюй.
+3. Вноси мінімальні правки й не змінюй того, що не стосується кандидатів. Код має компілюватися (TypeScript, strict), тести мають проходити, моделі мають бути синтаксично правильними (Structurizr DSL, PlantUML).
+4. Якщо кандидатів немає, нічого не змінюй.
+
+Формат відповіді (суворо):
+## ЗМІНИ
+- одна розбіжність на рядок: рівень (контейнер / компонент / клас), елемент, що саме змінилося; або «немає»
+## ФАЙЛИ
+=== FILE: <шлях> ===
+<повний новий вміст файлу>
+=== END ===
+Повтори блок для кожного зміненого або нового файлу; для вилучення файлу напиши рядок `=== DELETE: <шлях> ===`.
+Не виводь файли, які не змінюються. Не скорочуй вміст файлів і не пропускай рядки («...»).
+
+## Правила відповідності
+Моделі:
+- model/workspace.dsl – модель C4 (Structurizr DSL): люди, зовнішні системи, контейнери, компоненти, зв'язки, представлення;
+- model/domain.puml – модель класів (PlantUML); псевдонім класу (`class "Назва" as Псевдонім`) дорівнює імені класу в коді.
+
+Відповідність елементів моделі й коду:
+- контейнер – сервіс у compose.yml (технологія – мітка `c4.technology`) або тека frontends/<ім'я> (технологія – поле `x-technology` у package.json); ім'я контейнера в моделі дорівнює імені сервісу чи теки;
+- зовнішня система – змінна середовища `EXT_<ID>_URL`; ідентифікатор елемента в DSL дорівнює `<id>` малими літерами;
+- компонент – клас у файлі <контейнер>/src/<Клас>.ts (крім main.ts); ім'я компонента в моделі дорівнює імені класу;
+- залежність компонентів – відносний імпорт іншого компонента того самого контейнера (зокрема `import type`); виклик `env('X_URL')` – залежність від контейнера чи зовнішньої системи за адресою змінної (значення в compose.yml або аргумент за замовчуванням); імпорт типу `Db` з '@mcs/platform' – залежність від контейнера db (SQL);
+- залежності фронтендів: frontends/shell/src/remotes.ts (`container: '...'`) – Module Federation; config.ts (`GATEWAY_URL`) – HTTP/JSON до gateway;
+- технологія зв'язку визначається схемою адреси: http – "HTTP/JSON", https – "HTTPS", smtp – "SMTP", postgres – "SQL"; зв'язки між компонентами одного контейнера – без технології;
+- залежності між контейнерами в моделі – явні зв'язки контейнерів разом із зв'язками компонентів, піднесеними до рівня контейнерів; люди та їхні зв'язки з кодом не порівнюються;
+- клас – клас у packages/domain/src (абстрактний – `abstract class`); атрибути – властивості, крім `id`; тип `T | null` у коді відповідає `T [0..1]` у моделі;
+- асоціація – властивість типу доменного класу: `T` – кратність 1, `T | null` – 0..1, `T[]` – *; кратність протилежного кінця задає протилежна властивість або тег JSDoc `@inverse <кратність>`; тег `@composition` – композиція (ціле – клас, що містить властивість);
+- узагальнення – `extends`.
+
+## Кандидати-розбіжності
+1. [компонент] catalog-service/ElectiveValidator
+   код: catalog-service/ElectiveValidator
+   модель: немає
+2. [залежність компонентів] catalog-service/CatalogService -> catalog-service/ElectiveValidator []
+   код: catalog-service/CatalogService → catalog-service/ElectiveValidator
+   модель: немає
+
+## Файли проєкту (поточний стан: обидві моделі й лише ті файли коду, яких стосуються кандидати; решту коду після синхронізації не змінювали)
+=== FILE: model/domain.puml ===
+@startuml domain
+' Модель класів підсистеми вибору вибіркових дисциплін (v1.0).
+' Класи й зв'язки – еталон статті N1 (v1.0) з типами атрибутів; псевдонім класу = ім'я класу в packages/domain/src.
+' Технічний ідентифікатор id не моделюється. «T [0..1]» відповідає типу «T | null» у коді.
+skinparam defaultFontName DejaVu Sans
+skinparam shadowing false
+hide circle
+hide methods
+hide empty members
+skinparam classAttributeIconSize 0
+
+class "Користувач" as User {
+  login : string
+  fullName : string
+  role : UserRole
+  email : string
+}
+class "Студент" as Student {
+  year : number
+  averageGrade : number
+}
+class "Викладач" as Teacher {
+  position : string
+}
+class "ОсвітняПрограма" as EducationalProgram {
+  title : string
+  creditNorm : number
+}
+class "КаталогДисциплін" as DisciplineCatalog {
+  academicYear : string
+  status : CatalogStatus
+}
+abstract class "НавчальнаДисципліна" as Discipline {
+  title : string
+  ectsCredits : number
+  semester : number
+}
+class "ОбовʼязковаДисципліна" as MandatoryDiscipline
+class "ВибірковаДисципліна" as ElectiveDiscipline {
+  description : string
+  minStudents : number
+  maxStudents : number
+  year : number
+  status : ElectiveStatus
+}
+class "ПеріодВибору" as SelectionPeriod {
+  startDate : Date
+  endDate : Date
+}
+class "ЗаписНаДисципліну" as Enrollment {
+  enrolledAt : Date
+  status : EnrollmentStatus
+}
+class "Група" as StudyGroup {
+  number : string
+}
+class "ІндивідуальнийНавчальнийПлан" as IndividualStudyPlan {
+  academicYear : string
+  status : PlanStatus
+  signedAt : Date [0..1]
+  approvedAt : Date [0..1]
+}
+class "Повідомлення" as Notification {
+  type : NotificationType
+  text : string
+  sentAt : Date
+}
+class "ЗаписЖурналу" as AuditRecord {
+  time : Date
+  action : string
+  entity : string
+}
+
+User <|-- Student
+User <|-- Teacher
+Discipline <|-- ElectiveDiscipline
+Discipline <|-- MandatoryDiscipline
+
+EducationalProgram "1" -- "*" Student
+EducationalProgram "1" -- "*" DisciplineCatalog
+DisciplineCatalog "1" *-- "*" ElectiveDiscipline
+Teacher "1" -- "*" ElectiveDiscipline
+DisciplineCatalog "1" -- "1" SelectionPeriod
+Student "1" -- "*" Enrollment
+ElectiveDiscipline "1" -- "*" Enrollment
+ElectiveDiscipline "1" -- "*" StudyGroup
+StudyGroup "0..1" -- "*" Enrollment
+Student "1" -- "*" IndividualStudyPlan
+IndividualStudyPlan "*" -- "*" Discipline
+User "1" -- "*" AuditRecord
+Student "1" -- "*" Notification
+ElectiveDiscipline "*" -- "*" EducationalProgram
+@enduml
+=== END ===
+
+=== FILE: model/workspace.dsl ===
+/*
+ * Модель C4 підсистеми вибору вибіркових дисциплін «Електронного деканату» (v1.0).
+ * Відповідність коду: контейнер = сервіс у compose.yml або тека frontends/<ім'я>;
+ * компонент = клас у <контейнер>/src/<Клас>.ts; зовнішня система = змінна EXT_<ID>_URL (ідентифікатор елемента = id).
+ */
+workspace "Електронний деканат" "Підсистема вибору вибіркових дисциплін" {
+
+    model {
+        student = person "Студент" "Обирає дисципліни, підписує ІНП"
+        guarantor = person "Гарант освітньої програми" "Формує каталог дисциплін"
+        academicOffice = person "Працівник навчального відділу" "Погоджує каталог"
+        deanOffice = person "Працівник деканату" "Встановлює період вибору, переглядає статистику, формує ІНП"
+        dean = person "Декан" "Затверджує ІНП"
+        teacher = person "Викладач" "Переглядає списки груп"
+        admin = person "Адміністратор системи" "Керує ролями й нормами кредитів"
+
+        idp = softwareSystem "Корпоративний сервіс автентифікації" "Облікові записи університету" "External"
+        contingent = softwareSystem "База контингенту" "Студенти, освітні програми, середні бали" "External"
+        schedule = softwareSystem "Система складання розкладу" "Приймає результати вибору" "External"
+        mail = softwareSystem "Поштовий сервер" "Пошта університету" "External"
+
+        electives = softwareSystem "Підсистема вибору вибіркових дисциплін" {
+            shell = container "shell" "Оболонка мікрофронтендів: вхід, меню, маршрутизація між модулями" "TypeScript, Module Federation" "Web Browser"
+            catalogMfe = container "catalog-mfe" "Формування, погодження й публікація каталогу" "TypeScript, Module Federation" "Web Browser"
+            selectionMfe = container "selection-mfe" "Перегляд доступних дисциплін і вибір" "TypeScript, Module Federation" "Web Browser"
+            plansMfe = container "plans-mfe" "Підписання й затвердження індивідуальних планів" "TypeScript, Module Federation" "Web Browser"
+            edge = container "edge" "Віддача статичних ресурсів оболонки й мікрофронтендів" "Node.js" {
+                staticServer = component "StaticServer" "Статичні ресурси /static/<застосунок>/..." "TypeScript"
+            }
+            gateway = container "gateway" "API-шлюз: автентифікація, маршрутизація, журнал змін, ролі" "Node.js, TypeScript" {
+                authMiddleware = component "AuthMiddleware" "Перевірка токена корпоративного облікового запису" "TypeScript"
+                apiRouter = component "ApiRouter" "Маршрутизація запитів API до сервісів" "TypeScript"
+                auditLogger = component "AuditLogger" "Журнал змін вибору й рішень деканату" "TypeScript"
+                roleRegistry = component "RoleRegistry" "Ролі користувачів" "TypeScript"
+            }
+            catalogService = container "catalog-service" "Каталог дисциплін, період вибору, норми кредитів" "Node.js, TypeScript" {
+                catalogController = component "CatalogController" "HTTP-маршрути каталогу" "TypeScript"
+                catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"
+                catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"
+            }
+            selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
+                selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+                selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків" "TypeScript"
+                statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"
+                creditNormChecker = component "CreditNormChecker" "Перевірка норми кредитів" "TypeScript"
+                resultsCalculator = component "ResultsCalculator" "Скасування за мінімумом, відбір за середнім балом" "TypeScript"
+                selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"
+                catalogClient = component "CatalogClient" "Читання опублікованих каталогів" "TypeScript"
+                notificationClient = component "NotificationClient" "Повідомлення про скасування" "TypeScript"
+            }
+            planService = container "plan-service" "Індивідуальні навчальні плани" "Node.js, TypeScript" {
+                planController = component "PlanController" "HTTP-маршрути ІНП" "TypeScript"
+                planLogic = component "PlanService" "Формування, підписання, затвердження ІНП" "TypeScript"
+                planRepository = component "PlanRepository" "Доступ до даних ІНП" "TypeScript"
+                planSelectionClient = component "SelectionClient" "Результати вибору студента" "TypeScript"
+            }
+            notificationService = container "notification-service" "Повідомлення й нагадування електронною поштою" "Node.js, TypeScript" {
+                notificationController = component "NotificationController" "HTTP-маршрути повідомлень" "TypeScript"
+                notificationLogic = component "NotificationService" "Тексти й надсилання повідомлень" "TypeScript"
+                reminderScheduler = component "ReminderScheduler" "Нагадування за три дні до завершення вибору" "TypeScript"
+                notificationRepository = component "NotificationRepository" "Доступ до повідомлень" "TypeScript"
+                mailSender = component "MailSender" "Надсилання листів" "TypeScript"
+            }
+            integrationService = container "integration-service" "Імпорт контингенту й експорт до розкладу" "Node.js, TypeScript" {
+                integrationController = component "IntegrationController" "HTTP-маршрути інтеграції" "TypeScript"
+                contingentImporter = component "ContingentImporter" "Імпорт студентів і програм" "TypeScript"
+                scheduleExporter = component "ScheduleExporter" "Експорт результатів вибору у CSV" "TypeScript"
+                integrationRepository = component "IntegrationRepository" "Доступ до даних студентів і записів" "TypeScript"
+            }
+            db = container "db" "Дані підсистеми" "PostgreSQL 16" "Database"
+        }
+
+        # Люди
+        student -> shell "Обирає дисципліни, підписує ІНП"
+        guarantor -> shell "Формує каталог"
+        academicOffice -> shell "Погоджує каталог"
+        deanOffice -> shell "Керує вибором"
+        dean -> shell "Затверджує ІНП"
+        teacher -> shell "Переглядає списки груп"
+        admin -> shell "Адмініструє"
+
+        # Контейнери
+        shell -> catalogMfe "Завантажує модуль" "Module Federation"
+        shell -> selectionMfe "Завантажує модуль" "Module Federation"
+        shell -> plansMfe "Завантажує модуль" "Module Federation"
+        catalogMfe -> gateway "Викликає API" "HTTP/JSON"
+        selectionMfe -> gateway "Викликає API" "HTTP/JSON"
+        plansMfe -> gateway "Викликає API" "HTTP/JSON"
+
+        # Компоненти (залежності між контейнерами виводяться з них)
+        authMiddleware -> idp "Перевіряє токен" "HTTPS"
+        apiRouter -> catalogService "Передає запити" "HTTP/JSON"
+        apiRouter -> selectionService "Передає запити" "HTTP/JSON"
+        apiRouter -> planService "Передає запити" "HTTP/JSON"
+        apiRouter -> integrationService "Передає запити" "HTTP/JSON"
+        auditLogger -> db "Записує журнал" "SQL"
+        roleRegistry -> db "Читає й змінює ролі" "SQL"
+
+        catalogController -> catalogLogic "Викликає"
+        catalogLogic -> catalogRepository "Викликає"
+        catalogRepository -> db "Читає й пише" "SQL"
+
+        selectionController -> selectionLogic "Викликає"
+        selectionController -> statisticsService "Викликає"
+        selectionLogic -> selectionRepository "Викликає"
+        selectionLogic -> catalogClient "Викликає"
+        selectionLogic -> notificationClient "Викликає"
+        selectionLogic -> creditNormChecker "Викликає"
+        selectionLogic -> resultsCalculator "Викликає"
+        statisticsService -> selectionRepository "Викликає"
+        statisticsService -> catalogClient "Викликає"
+        selectionRepository -> db "Читає й пише" "SQL"
+        catalogClient -> catalogService "Читає опубліковані каталоги" "HTTP/JSON"
+        notificationClient -> notificationService "Надсилає повідомлення про скасування" "HTTP/JSON"
+
+        planController -> planLogic "Викликає"
+        planLogic -> planRepository "Викликає"
+        planLogic -> planSelectionClient "Викликає"
+        planRepository -> db "Читає й пише" "SQL"
+        planSelectionClient -> selectionService "Читає результати вибору" "HTTP/JSON"
+
+        notificationController -> notificationLogic "Викликає"
+        notificationLogic -> notificationRepository "Викликає"
+        notificationLogic -> mailSender "Викликає"
+        reminderScheduler -> notificationLogic "Викликає"
+        reminderScheduler -> catalogService "Читає активні періоди" "HTTP/JSON"
+        reminderScheduler -> selectionService "Читає студентів без вибору" "HTTP/JSON"
+        notificationRepository -> db "Читає й пише" "SQL"
+        mailSender -> mail "Надсилає листи" "SMTP"
+
+        integrationController -> contingentImporter "Викликає"
+        integrationController -> scheduleExporter "Викликає"
+        contingentImporter -> integrationRepository "Викликає"
+        contingentImporter -> contingent "Отримує контингент" "HTTPS"
+        scheduleExporter -> integrationRepository "Викликає"
+        scheduleExporter -> schedule "Передає результати вибору" "HTTPS"
+        integrationRepository -> db "Читає й пише" "SQL"
+    }
+
+    views {
+        systemContext electives "Context" {
+            include *
+            autoLayout lr
+        }
+        container electives "Containers" {
+            include *
+            autoLayout lr
+        }
+        component gateway "Gateway" {
+            include *
+            autoLayout lr
+        }
+        component catalogService "Catalog" {
+            include *
+            autoLayout lr
+        }
+        component selectionService "Selection" {
+            include *
+            autoLayout lr
+        }
+        component planService "Plans" {
+            include *
+            autoLayout lr
+        }
+        component notificationService "Notifications" {
+            include *
+            autoLayout lr
+        }
+        component integrationService "Integration" {
+            include *
+            autoLayout lr
+        }
+        styles {
+            element "Person" {
+                shape Person
+            }
+            element "Database" {
+                shape Cylinder
+            }
+            element "Web Browser" {
+                shape WebBrowser
+            }
+            element "External" {
+                background #999999
+            }
+        }
+    }
+}
+=== END ===
+
+=== FILE: services/catalog-service/src/CatalogService.ts ===
+import { HttpError } from '@mcs/platform';
+import type { CatalogStatus } from '@mcs/domain';
+import type { CatalogRepository, ElectiveRow } from './CatalogRepository.ts';
+import { ElectiveValidator } from './ElectiveValidator.ts';
+
+const NEXT: Record<CatalogStatus, CatalogStatus | null> = {
+  draft: 'approved', approved: 'published', published: 'archived', archived: null,
+};
+
+/** Життєвий цикл каталогу: формування → погодження → публікація → архів (UC01-UC03, UC08, UC20, UC21). */
+export class CatalogService {
+  private repo: CatalogRepository;
+  private validator = new ElectiveValidator();
+  constructor(repo: CatalogRepository) { this.repo = repo; }
+
+  createCatalog(programId: number, academicYear: string) {
+    return this.repo.insertCatalog(programId, academicYear);
+  }
+
+  async addElective(catalogId: number, e: Omit<ElectiveRow, 'id' | 'status' | 'catalog_id'>) {
+    const c = await this.requireCatalog(catalogId);
+    if (c.status !== 'draft') throw new HttpError(409, 'only a draft catalog can be edited');
+    this.validator.validate(e);
+    return this.repo.insertElective({ ...e, catalog_id: catalogId });
+  }
+
+  approve(catalogId: number) { return this.move(catalogId, 'draft', 'approved'); }
+  publish(catalogId: number) { return this.move(catalogId, 'approved', 'published'); }
+
+  /** Архівує каталог попереднього року й копіює його дисципліни до нового (UC02, FR-21). */
+  async archiveAndCopy(fromId: number, toId: number): Promise<number> {
+    const target = await this.requireCatalog(toId);
+    if (target.status !== 'draft') throw new HttpError(409, 'target catalog must be a draft');
+    const source = await this.requireCatalog(fromId);
+    if (source.status === 'published') await this.repo.setStatus(fromId, 'archived');
+    const items = await this.repo.electives(fromId);
+    for (const { id: _id, status: _s, catalog_id: _c, ...e } of items) await this.repo.insertElective({ ...e, catalog_id: toId });
+    return items.length;
+  }
+
+  async setPeriod(catalogId: number, startDate: string, endDate: string) {
+    if (new Date(startDate) >= new Date(endDate)) throw new HttpError(400, 'period start must precede its end');
+    await this.requireCatalog(catalogId);
+    await this.repo.upsertPeriod({ catalog_id: catalogId, start_date: startDate, end_date: endDate });
+  }
+
+  async publishedCatalog(programId: number, academicYear: string) {
+    const c = await this.repo.findPublished(programId, academicYear);
+    if (!c) throw new HttpError(404, 'no published catalog');
+    return { catalog: c, electives: await this.repo.electives(c.id), period: await this.repo.period(c.id),
+      creditNorm: await this.repo.creditNorm(programId) };
+  }
+
+  activePeriods(now = new Date()) {
+    return this.repo.activePeriods(now.toISOString());
+  }
+
+  async setCreditNorm(programId: number, creditNorm: number) {
+    if (!(creditNorm > 0)) throw new HttpError(400, 'credit norm must be positive');
+    await this.repo.setCreditNorm(programId, creditNorm);
+  }
+
+  private async move(id: number, from: CatalogStatus, to: CatalogStatus) {
+    const c = await this.requireCatalog(id);
+    if (c.status !== from || NEXT[from] !== to) throw new HttpError(409, `catalog is ${c.status}, expected ${from}`);
+    await this.repo.setStatus(id, to);
+  }
+
+  private async requireCatalog(id: number) {
+    const c = await this.repo.findCatalog(id);
+    if (!c) throw new HttpError(404, 'catalog not found');
+    return c;
+  }
+}
+=== END ===
+
+=== FILE: services/catalog-service/src/ElectiveValidator.ts ===
+import { HttpError } from '@mcs/platform';
+
+export interface ElectiveDraft { title: string; ects_credits: number; semester: number; min_students: number; max_students: number }
+
+/** Перевірка даних вибіркової дисципліни перед додаванням до каталогу (FR-02). */
+export class ElectiveValidator {
+  validate(e: ElectiveDraft): void {
+    if (!e.title.trim()) throw new HttpError(400, 'title is required');
+    if (!(e.ects_credits > 0)) throw new HttpError(400, 'ECTS credits must be positive');
+    if (e.semester < 1 || e.semester > 8) throw new HttpError(400, 'semester must be 1-8');
+    if (e.min_students > e.max_students) throw new HttpError(400, 'minStudents exceeds maxStudents');
+  }
+}
+=== END ===
+
+=== FILE: services/catalog-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { CatalogRepository } from './CatalogRepository.ts';
+import { CatalogService } from './CatalogService.ts';
+import { CatalogController } from './CatalogController.ts';
+
+const db = createPgDb(env('DATABASE_URL'));
+const controller = new CatalogController(new CatalogService(new CatalogRepository(db)));
+serve(controller.routes(), Number(env('PORT', '8081')));
+=== END ===
+
+=== FILE: tests/catalog.test.ts ===
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CatalogService } from '../services/catalog-service/src/CatalogService.ts';
+import { CatalogRepository } from '../services/catalog-service/src/CatalogRepository.ts';
+import { fakeDb } from './fakes.ts';
+
+const catalog = (status: string) => fakeDb([['FROM discipline_catalog WHERE id', [{ id: 1, program_id: 1, academic_year: '2027-2028', status }]]]);
+
+test('погодження лише чернетки, публікація лише погодженого (FR-03, FR-04)', async () => {
+  await new CatalogService(new CatalogRepository(catalog('draft'))).approve(1);
+  await assert.rejects(new CatalogService(new CatalogRepository(catalog('draft'))).publish(1), /expected approved/);
+  await new CatalogService(new CatalogRepository(catalog('approved'))).publish(1);
+});
+
+test('дисципліни додаються лише до чернетки; min ≤ max (FR-01, FR-02)', async () => {
+  const e = { title: 'X', ects_credits: 5, semester: 5, description: '', min_students: 30, max_students: 10, year: 3, teacher_id: 1 };
+  await assert.rejects(new CatalogService(new CatalogRepository(catalog('draft'))).addElective(1, e), /minStudents/);
+  await assert.rejects(new CatalogService(new CatalogRepository(catalog('published'))).addElective(1, { ...e, min_students: 5 }), /draft/);
+});
+
+test('період вибору: початок раніше за кінець (FR-10)', async () => {
+  await assert.rejects(new CatalogService(new CatalogRepository(catalog('draft'))).setPeriod(1, '2027-05-01', '2027-04-01'), /precede/);
+});
+=== END ===
+

@@ -1,0 +1,606 @@
+Ти – архітектор програмного забезпечення. Система «Підсистема вибору вибіркових дисциплін» має два узгоджені подання: моделі (C4 і класи UML) і код (TypeScript). Їхню відповідність задають правила нижче.
+
+Після останньої синхронізації розробники змінили моделі. Код відтоді не змінювали, тому вони можуть більше не відповідати одне одному.
+
+Інструмент детерміновано вилучив факти (контейнери, компоненти, залежності, класи, атрибути, асоціації, узагальнення) з коду й моделей і порівняв їх. Знайдені кандидати-розбіжності наведено нижче. Перейменування в такому порівнянні має вигляд пари «є лише в коді» + «є лише в моделі»; визнач, чи це одна зміна.
+
+Завдання:
+1. Для кожного кандидата визнач, що саме змінилося.
+2. Онови код так, щоб вони знову відповідали моделям і всі кандидати зникли. Змінений артефакт (моделі) правильний – його не змінюй.
+3. Вноси мінімальні правки й не змінюй того, що не стосується кандидатів. Код має компілюватися (TypeScript, strict), тести мають проходити, моделі мають бути синтаксично правильними (Structurizr DSL, PlantUML).
+4. Якщо кандидатів немає, нічого не змінюй.
+
+Формат відповіді (суворо):
+## ЗМІНИ
+- одна розбіжність на рядок: рівень (контейнер / компонент / клас), елемент, що саме змінилося; або «немає»
+## ФАЙЛИ
+=== FILE: <шлях> ===
+<повний новий вміст файлу>
+=== END ===
+Повтори блок для кожного зміненого або нового файлу; для вилучення файлу напиши рядок `=== DELETE: <шлях> ===`.
+Не виводь файли, які не змінюються. Не скорочуй вміст файлів і не пропускай рядки («...»).
+
+## Правила відповідності
+Моделі:
+- model/workspace.dsl – модель C4 (Structurizr DSL): люди, зовнішні системи, контейнери, компоненти, зв'язки, представлення;
+- model/domain.puml – модель класів (PlantUML); псевдонім класу (`class "Назва" as Псевдонім`) дорівнює імені класу в коді.
+
+Відповідність елементів моделі й коду:
+- контейнер – сервіс у compose.yml (технологія – мітка `c4.technology`) або тека frontends/<ім'я> (технологія – поле `x-technology` у package.json); ім'я контейнера в моделі дорівнює імені сервісу чи теки;
+- зовнішня система – змінна середовища `EXT_<ID>_URL`; ідентифікатор елемента в DSL дорівнює `<id>` малими літерами;
+- компонент – клас у файлі <контейнер>/src/<Клас>.ts (крім main.ts); ім'я компонента в моделі дорівнює імені класу;
+- залежність компонентів – відносний імпорт іншого компонента того самого контейнера (зокрема `import type`); виклик `env('X_URL')` – залежність від контейнера чи зовнішньої системи за адресою змінної (значення в compose.yml або аргумент за замовчуванням); імпорт типу `Db` з '@mcs/platform' – залежність від контейнера db (SQL);
+- залежності фронтендів: frontends/shell/src/remotes.ts (`container: '...'`) – Module Federation; config.ts (`GATEWAY_URL`) – HTTP/JSON до gateway;
+- технологія зв'язку визначається схемою адреси: http – "HTTP/JSON", https – "HTTPS", smtp – "SMTP", postgres – "SQL"; зв'язки між компонентами одного контейнера – без технології;
+- залежності між контейнерами в моделі – явні зв'язки контейнерів разом із зв'язками компонентів, піднесеними до рівня контейнерів; люди та їхні зв'язки з кодом не порівнюються;
+- клас – клас у packages/domain/src (абстрактний – `abstract class`); атрибути – властивості, крім `id`; тип `T | null` у коді відповідає `T [0..1]` у моделі;
+- асоціація – властивість типу доменного класу: `T` – кратність 1, `T | null` – 0..1, `T[]` – *; кратність протилежного кінця задає протилежна властивість або тег JSDoc `@inverse <кратність>`; тег `@composition` – композиція (ціле – клас, що містить властивість);
+- узагальнення – `extends`.
+
+## Кандидати-розбіжності
+1. [залежність контейнерів] notification-service -> catalog-service [HTTP/JSON]
+   код: notification-service → catalog-service [HTTP/JSON]
+   модель: немає
+2. [залежність компонентів] notification-service/ReminderScheduler -> catalog-service [HTTP/JSON]
+   код: notification-service/ReminderScheduler → catalog-service [HTTP/JSON]
+   модель: немає
+
+## Файли проєкту (поточний стан: обидві моделі й лише ті файли коду, яких стосуються кандидати; решту коду після синхронізації не змінювали)
+=== FILE: model/domain.puml ===
+@startuml domain
+' Модель класів підсистеми вибору вибіркових дисциплін (v1.0).
+' Класи й зв'язки – еталон статті N1 (v1.0) з типами атрибутів; псевдонім класу = ім'я класу в packages/domain/src.
+' Технічний ідентифікатор id не моделюється. «T [0..1]» відповідає типу «T | null» у коді.
+skinparam defaultFontName DejaVu Sans
+skinparam shadowing false
+hide circle
+hide methods
+hide empty members
+skinparam classAttributeIconSize 0
+
+class "Користувач" as User {
+  login : string
+  fullName : string
+  role : UserRole
+  email : string
+}
+class "Студент" as Student {
+  year : number
+  averageGrade : number
+}
+class "Викладач" as Teacher {
+  position : string
+}
+class "ОсвітняПрограма" as EducationalProgram {
+  title : string
+  creditNorm : number
+}
+class "КаталогДисциплін" as DisciplineCatalog {
+  academicYear : string
+  status : CatalogStatus
+}
+abstract class "НавчальнаДисципліна" as Discipline {
+  title : string
+  ectsCredits : number
+  semester : number
+}
+class "ОбовʼязковаДисципліна" as MandatoryDiscipline
+class "ВибірковаДисципліна" as ElectiveDiscipline {
+  description : string
+  minStudents : number
+  maxStudents : number
+  year : number
+  status : ElectiveStatus
+}
+class "ПеріодВибору" as SelectionPeriod {
+  startDate : Date
+  endDate : Date
+}
+class "ЗаписНаДисципліну" as Enrollment {
+  enrolledAt : Date
+  status : EnrollmentStatus
+}
+class "Група" as StudyGroup {
+  number : string
+}
+class "ІндивідуальнийНавчальнийПлан" as IndividualStudyPlan {
+  academicYear : string
+  status : PlanStatus
+  signedAt : Date [0..1]
+  approvedAt : Date [0..1]
+}
+class "Повідомлення" as Notification {
+  type : NotificationType
+  text : string
+  sentAt : Date
+}
+class "ЗаписЖурналу" as AuditRecord {
+  time : Date
+  action : string
+  entity : string
+}
+
+User <|-- Student
+User <|-- Teacher
+Discipline <|-- ElectiveDiscipline
+Discipline <|-- MandatoryDiscipline
+
+EducationalProgram "1" -- "*" Student
+EducationalProgram "1" -- "*" DisciplineCatalog
+DisciplineCatalog "1" *-- "*" ElectiveDiscipline
+Teacher "1" -- "*" ElectiveDiscipline
+DisciplineCatalog "1" -- "1" SelectionPeriod
+Student "1" -- "*" Enrollment
+ElectiveDiscipline "1" -- "*" Enrollment
+ElectiveDiscipline "1" -- "*" StudyGroup
+StudyGroup "0..1" -- "*" Enrollment
+Student "1" -- "*" IndividualStudyPlan
+IndividualStudyPlan "*" -- "*" Discipline
+User "1" -- "*" AuditRecord
+Student "1" -- "*" Notification
+ElectiveDiscipline "*" -- "*" EducationalProgram
+@enduml
+=== END ===
+
+=== FILE: model/workspace.dsl ===
+/*
+ * Модель C4 підсистеми вибору вибіркових дисциплін «Електронного деканату» (v1.0).
+ * Відповідність коду: контейнер = сервіс у compose.yml або тека frontends/<ім'я>;
+ * компонент = клас у <контейнер>/src/<Клас>.ts; зовнішня система = змінна EXT_<ID>_URL (ідентифікатор елемента = id).
+ */
+workspace "Електронний деканат" "Підсистема вибору вибіркових дисциплін" {
+
+    model {
+        student = person "Студент" "Обирає дисципліни, підписує ІНП"
+        guarantor = person "Гарант освітньої програми" "Формує каталог дисциплін"
+        academicOffice = person "Працівник навчального відділу" "Погоджує каталог"
+        deanOffice = person "Працівник деканату" "Встановлює період вибору, переглядає статистику, формує ІНП"
+        dean = person "Декан" "Затверджує ІНП"
+        teacher = person "Викладач" "Переглядає списки груп"
+        admin = person "Адміністратор системи" "Керує ролями й нормами кредитів"
+
+        idp = softwareSystem "Корпоративний сервіс автентифікації" "Облікові записи університету" "External"
+        contingent = softwareSystem "База контингенту" "Студенти, освітні програми, середні бали" "External"
+        schedule = softwareSystem "Система складання розкладу" "Приймає результати вибору" "External"
+        mail = softwareSystem "Поштовий сервер" "Пошта університету" "External"
+
+        electives = softwareSystem "Підсистема вибору вибіркових дисциплін" {
+            shell = container "shell" "Оболонка мікрофронтендів: вхід, меню, маршрутизація між модулями" "TypeScript, Module Federation" "Web Browser"
+            catalogMfe = container "catalog-mfe" "Формування, погодження й публікація каталогу" "TypeScript, Module Federation" "Web Browser"
+            selectionMfe = container "selection-mfe" "Перегляд доступних дисциплін і вибір" "TypeScript, Module Federation" "Web Browser"
+            plansMfe = container "plans-mfe" "Підписання й затвердження індивідуальних планів" "TypeScript, Module Federation" "Web Browser"
+            edge = container "edge" "Віддача статичних ресурсів оболонки й мікрофронтендів" "Node.js" {
+                staticServer = component "StaticServer" "Статичні ресурси /static/<застосунок>/..." "TypeScript"
+            }
+            gateway = container "gateway" "API-шлюз: автентифікація, маршрутизація, журнал змін, ролі" "Node.js, TypeScript" {
+                authMiddleware = component "AuthMiddleware" "Перевірка токена корпоративного облікового запису" "TypeScript"
+                apiRouter = component "ApiRouter" "Маршрутизація запитів API до сервісів" "TypeScript"
+                auditLogger = component "AuditLogger" "Журнал змін вибору й рішень деканату" "TypeScript"
+                roleRegistry = component "RoleRegistry" "Ролі користувачів" "TypeScript"
+            }
+            catalogService = container "catalog-service" "Каталог дисциплін, період вибору, норми кредитів" "Node.js, TypeScript" {
+                catalogController = component "CatalogController" "HTTP-маршрути каталогу" "TypeScript"
+                catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"
+                catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"
+            }
+            selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
+                selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+                selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків" "TypeScript"
+                statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"
+                creditNormChecker = component "CreditNormChecker" "Перевірка норми кредитів" "TypeScript"
+                resultsCalculator = component "ResultsCalculator" "Скасування за мінімумом, відбір за середнім балом" "TypeScript"
+                selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"
+                catalogClient = component "CatalogClient" "Читання опублікованих каталогів" "TypeScript"
+                notificationClient = component "NotificationClient" "Повідомлення про скасування" "TypeScript"
+            }
+            planService = container "plan-service" "Індивідуальні навчальні плани" "Node.js, TypeScript" {
+                planController = component "PlanController" "HTTP-маршрути ІНП" "TypeScript"
+                planLogic = component "PlanService" "Формування, підписання, затвердження ІНП" "TypeScript"
+                planRepository = component "PlanRepository" "Доступ до даних ІНП" "TypeScript"
+                planSelectionClient = component "SelectionClient" "Результати вибору студента" "TypeScript"
+            }
+            notificationService = container "notification-service" "Повідомлення й нагадування електронною поштою" "Node.js, TypeScript" {
+                notificationController = component "NotificationController" "HTTP-маршрути повідомлень" "TypeScript"
+                notificationLogic = component "NotificationService" "Тексти й надсилання повідомлень" "TypeScript"
+                reminderScheduler = component "ReminderScheduler" "Нагадування за три дні до завершення вибору" "TypeScript"
+                notificationRepository = component "NotificationRepository" "Доступ до повідомлень" "TypeScript"
+                mailSender = component "MailSender" "Надсилання листів" "TypeScript"
+            }
+            integrationService = container "integration-service" "Імпорт контингенту й експорт до розкладу" "Node.js, TypeScript" {
+                integrationController = component "IntegrationController" "HTTP-маршрути інтеграції" "TypeScript"
+                contingentImporter = component "ContingentImporter" "Імпорт студентів і програм" "TypeScript"
+                scheduleExporter = component "ScheduleExporter" "Експорт результатів вибору у CSV" "TypeScript"
+                integrationRepository = component "IntegrationRepository" "Доступ до даних студентів і записів" "TypeScript"
+            }
+            db = container "db" "Дані підсистеми" "PostgreSQL 16" "Database"
+        }
+
+        # Люди
+        student -> shell "Обирає дисципліни, підписує ІНП"
+        guarantor -> shell "Формує каталог"
+        academicOffice -> shell "Погоджує каталог"
+        deanOffice -> shell "Керує вибором"
+        dean -> shell "Затверджує ІНП"
+        teacher -> shell "Переглядає списки груп"
+        admin -> shell "Адмініструє"
+
+        # Контейнери
+        shell -> catalogMfe "Завантажує модуль" "Module Federation"
+        shell -> selectionMfe "Завантажує модуль" "Module Federation"
+        shell -> plansMfe "Завантажує модуль" "Module Federation"
+        catalogMfe -> gateway "Викликає API" "HTTP/JSON"
+        selectionMfe -> gateway "Викликає API" "HTTP/JSON"
+        plansMfe -> gateway "Викликає API" "HTTP/JSON"
+
+        # Компоненти (залежності між контейнерами виводяться з них)
+        authMiddleware -> idp "Перевіряє токен" "HTTPS"
+        apiRouter -> catalogService "Передає запити" "HTTP/JSON"
+        apiRouter -> selectionService "Передає запити" "HTTP/JSON"
+        apiRouter -> planService "Передає запити" "HTTP/JSON"
+        apiRouter -> integrationService "Передає запити" "HTTP/JSON"
+        auditLogger -> db "Записує журнал" "SQL"
+        roleRegistry -> db "Читає й змінює ролі" "SQL"
+
+        catalogController -> catalogLogic "Викликає"
+        catalogLogic -> catalogRepository "Викликає"
+        catalogRepository -> db "Читає й пише" "SQL"
+
+        selectionController -> selectionLogic "Викликає"
+        selectionController -> statisticsService "Викликає"
+        selectionLogic -> selectionRepository "Викликає"
+        selectionLogic -> catalogClient "Викликає"
+        selectionLogic -> notificationClient "Викликає"
+        selectionLogic -> creditNormChecker "Викликає"
+        selectionLogic -> resultsCalculator "Викликає"
+        statisticsService -> selectionRepository "Викликає"
+        statisticsService -> catalogClient "Викликає"
+        selectionRepository -> db "Читає й пише" "SQL"
+        catalogClient -> catalogService "Читає опубліковані каталоги" "HTTP/JSON"
+        notificationClient -> notificationService "Надсилає повідомлення про скасування" "HTTP/JSON"
+
+        planController -> planLogic "Викликає"
+        planLogic -> planRepository "Викликає"
+        planLogic -> planSelectionClient "Викликає"
+        planRepository -> db "Читає й пише" "SQL"
+        planSelectionClient -> selectionService "Читає результати вибору" "HTTP/JSON"
+
+        notificationController -> notificationLogic "Викликає"
+        notificationLogic -> notificationRepository "Викликає"
+        notificationLogic -> mailSender "Викликає"
+        reminderScheduler -> notificationLogic "Викликає"
+        reminderScheduler -> selectionService "Читає активні періоди й студентів без вибору" "HTTP/JSON"
+        notificationRepository -> db "Читає й пише" "SQL"
+        mailSender -> mail "Надсилає листи" "SMTP"
+
+        integrationController -> contingentImporter "Викликає"
+        integrationController -> scheduleExporter "Викликає"
+        contingentImporter -> integrationRepository "Викликає"
+        contingentImporter -> contingent "Отримує контингент" "HTTPS"
+        scheduleExporter -> integrationRepository "Викликає"
+        scheduleExporter -> schedule "Передає результати вибору" "HTTPS"
+        integrationRepository -> db "Читає й пише" "SQL"
+    }
+
+    views {
+        systemContext electives "Context" {
+            include *
+            autoLayout lr
+        }
+        container electives "Containers" {
+            include *
+            autoLayout lr
+        }
+        component gateway "Gateway" {
+            include *
+            autoLayout lr
+        }
+        component catalogService "Catalog" {
+            include *
+            autoLayout lr
+        }
+        component selectionService "Selection" {
+            include *
+            autoLayout lr
+        }
+        component planService "Plans" {
+            include *
+            autoLayout lr
+        }
+        component notificationService "Notifications" {
+            include *
+            autoLayout lr
+        }
+        component integrationService "Integration" {
+            include *
+            autoLayout lr
+        }
+        styles {
+            element "Person" {
+                shape Person
+            }
+            element "Database" {
+                shape Cylinder
+            }
+            element "Web Browser" {
+                shape WebBrowser
+            }
+            element "External" {
+                background #999999
+            }
+        }
+    }
+}
+=== END ===
+
+=== FILE: compose.yml ===
+# Підсистема вибору вибіркових дисциплін «Електронного деканату» (еталонна реалізація v1.0).
+# Топологія контейнерів відповідає стенду C статті N2 (edge, gateway, сервіси, PostgreSQL).
+name: electives
+x-node: &node
+  image: node:22-alpine
+  working_dir: /app
+  volumes: ["./:/app:ro"]
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: dean, POSTGRES_PASSWORD: dean, POSTGRES_DB: electives }
+    volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro"]
+    labels: { c4.technology: "PostgreSQL 16" }
+  edge:
+    <<: *node
+    command: ["node", "edge/src/main.ts"]
+    environment: { PORT: "8090", STATIC_ROOT: /app/frontends }
+    ports: ["8090:8090"]
+    labels: { c4.technology: "Node.js" }
+  gateway:
+    <<: *node
+    command: ["node", "gateway/src/main.ts"]
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      PLAN_URL: http://plan-service:8083
+      INTEGRATION_URL: http://integration-service:8085
+      EXT_IDP_URL: https://sso.university.local/
+    ports: ["8080:8080"]
+    depends_on: [db, catalog-service, selection-service, plan-service, integration-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  catalog-service:
+    <<: *node
+    command: ["node", "services/catalog-service/src/main.ts"]
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  selection-service:
+    <<: *node
+    command: ["node", "services/selection-service/src/main.ts"]
+    environment:
+      PORT: "8082"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      NOTIFICATION_URL: http://notification-service:8084
+    depends_on: [db, catalog-service, notification-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  plan-service:
+    <<: *node
+    command: ["node", "services/plan-service/src/main.ts"]
+    environment:
+      PORT: "8083"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      SELECTION_URL: http://selection-service:8082
+    depends_on: [db, selection-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  notification-service:
+    <<: *node
+    command: ["node", "services/notification-service/src/main.ts"]
+    environment:
+      PORT: "8084"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      EXT_MAIL_URL: smtp://mail.university.local:25
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  integration-service:
+    <<: *node
+    command: ["node", "services/integration-service/src/main.ts"]
+    environment:
+      PORT: "8085"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      EXT_CONTINGENT_URL: https://contingent.university.local/api/
+      EXT_SCHEDULE_URL: https://schedule.university.local/import/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+=== END ===
+
+=== FILE: services/notification-service/src/MailSender.ts ===
+import { connect } from 'node:net';
+import { env } from '@mcs/platform';
+
+/** Надсилання листів через поштовий сервер університету (SMTP, без автентифікації у внутрішній мережі). */
+export class MailSender {
+  private url = new URL(env('EXT_MAIL_URL', 'smtp://mail.university.local:25'));
+  private from = env('MAIL_FROM', 'electives@university.local');
+
+  send(to: string, subject: string, text: string): Promise<void> {
+    const lines = [`HELO electives`, `MAIL FROM:<${this.from}>`, `RCPT TO:<${to}>`, 'DATA',
+      `Subject: ${subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n.`, 'QUIT'];
+    return new Promise((resolve, reject) => {
+      const sock = connect(Number(this.url.port || 25), this.url.hostname);
+      let i = 0;
+      sock.setEncoding('utf8');
+      sock.on('data', (chunk: string) => {
+        if (/^[45]\d\d/m.test(chunk)) { sock.destroy(); reject(new Error(chunk.trim())); return; }
+        if (i < lines.length) sock.write(lines[i++] + '\r\n'); else sock.end();
+      });
+      sock.on('end', () => resolve());
+      sock.on('error', reject);
+    });
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/NotificationController.ts ===
+import { Router } from '@mcs/platform';
+import type { NotificationService } from './NotificationService.ts';
+
+export class NotificationController {
+  private service: NotificationService;
+  constructor(service: NotificationService) { this.service = service; }
+
+  routes(): Router {
+    return new Router()
+      .on('POST', '/notifications/cancellation', (r) => {
+        const b = r.body as { studentIds: number[]; electiveTitle: string; reselectUntil: string };
+        return this.service.cancellation(b.studentIds, b.electiveTitle, b.reselectUntil);
+      });
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/NotificationRepository.ts ===
+import type { Db } from '@mcs/platform';
+import type { NotificationType } from '@mcs/domain';
+
+export class NotificationRepository {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async emails(studentIds: number[]): Promise<{ id: number; email: string }[]> {
+    if (studentIds.length === 0) return [];
+    return this.db.query('SELECT id, email FROM app_user WHERE id = ANY($1)', [studentIds]);
+  }
+
+  async save(studentId: number, type: NotificationType, text: string): Promise<void> {
+    await this.db.query('INSERT INTO notification (student_id, type, text, sent_at) VALUES ($1, $2, $3, now())', [studentId, type, text]);
+  }
+
+  async alreadySent(studentId: number, type: NotificationType, since: string): Promise<boolean> {
+    return (await this.db.query('SELECT 1 FROM notification WHERE student_id = $1 AND type = $2 AND sent_at >= $3', [studentId, type, since])).length > 0;
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/NotificationService.ts ===
+import type { NotificationRepository } from './NotificationRepository.ts';
+import type { MailSender } from './MailSender.ts';
+
+/** Повідомлення про скасування дисципліни й можливість повторного вибору (FR-12), нагадування (FR-15). */
+export class NotificationService {
+  private repo: NotificationRepository;
+  private mail: MailSender;
+  constructor(repo: NotificationRepository, mail: MailSender) { this.repo = repo; this.mail = mail; }
+
+  async cancellation(studentIds: number[], electiveTitle: string, reselectUntil: string) {
+    const text = `Дисципліну «${electiveTitle}» скасовано: її обрало менше студентів, ніж потрібно. ` +
+      `Повторний вибір доступний до ${reselectUntil.slice(0, 10)}.`;
+    for (const s of await this.repo.emails(studentIds)) {
+      await this.mail.send(s.email, 'Скасування вибіркової дисципліни', text);
+      await this.repo.save(s.id, 'cancellation', text);
+    }
+  }
+
+  async reminder(studentIds: number[], endDate: string, since: string) {
+    const text = `Нагадуємо: вибір дисциплін завершується ${endDate.slice(0, 10)}, а ви ще не зробили вибору.`;
+    let sent = 0;
+    for (const s of await this.repo.emails(studentIds)) {
+      if (await this.repo.alreadySent(s.id, 'reminder', since)) continue;
+      await this.mail.send(s.email, 'Нагадування про вибір дисциплін', text);
+      await this.repo.save(s.id, 'reminder', text);
+      sent++;
+    }
+    return sent;
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/ReminderScheduler.ts ===
+import { callJson, env } from '@mcs/platform';
+import type { NotificationService } from './NotificationService.ts';
+
+export const REMINDER_DAYS_BEFORE_END = 3;
+const DAY = 86_400_000;
+
+/** Щоденна перевірка: за три дні до завершення періоду вибору – нагадування студентам без вибору (UC12). */
+export class ReminderScheduler {
+  private catalogUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+  private selectionUrl = env('SELECTION_URL', 'http://selection-service:8082');
+  private service: NotificationService;
+  constructor(service: NotificationService) { this.service = service; }
+
+  static isReminderDay(endDate: Date, now: Date): boolean {
+    const days = Math.floor((Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate()) -
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / DAY);
+    return days === REMINDER_DAYS_BEFORE_END;
+  }
+
+  async tick(now = new Date()): Promise<number> {
+    let sent = 0;
+    const periods = await callJson<{ program_id: number; academic_year: string; end_date: string }[]>(this.catalogUrl, '/periods/active');
+    for (const p of periods) {
+      if (!ReminderScheduler.isReminderDay(new Date(p.end_date), now)) continue;
+      for (const course of [1, 2, 3, 4]) {
+        const students = await callJson<{ id: number }[]>(this.selectionUrl, `/selection/programs/${p.program_id}/without-choice?course=${course}`);
+        sent += await this.service.reminder(students.map((s) => s.id), p.end_date, new Date(now.getTime() - DAY).toISOString());
+      }
+    }
+    return sent;
+  }
+
+  start(): void {
+    setInterval(() => { this.tick().catch((e) => console.error('reminder tick failed:', e)); }, DAY / 24);
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { NotificationRepository } from './NotificationRepository.ts';
+import { MailSender } from './MailSender.ts';
+import { NotificationService } from './NotificationService.ts';
+import { ReminderScheduler } from './ReminderScheduler.ts';
+import { NotificationController } from './NotificationController.ts';
+
+const service = new NotificationService(new NotificationRepository(createPgDb(env('DATABASE_URL'))), new MailSender());
+new ReminderScheduler(service).start();
+serve(new NotificationController(service).routes(), Number(env('PORT', '8084')));
+=== END ===
+
+=== FILE: tests/plan-notification-gateway.test.ts ===
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PlanService } from '../services/plan-service/src/PlanService.ts';
+import { PlanRepository } from '../services/plan-service/src/PlanRepository.ts';
+import type { SelectionClient } from '../services/plan-service/src/SelectionClient.ts';
+import { ReminderScheduler } from '../services/notification-service/src/ReminderScheduler.ts';
+import { ApiRouter } from '../gateway/src/ApiRouter.ts';
+import { AuditLogger } from '../gateway/src/AuditLogger.ts';
+import { fakeDb } from './fakes.ts';
+
+test('ІНП: обов\'язкові + прийняті вибіркові; затвердження після підпису (FR-16, FR-24)', async () => {
+  const db = fakeDb([['FROM mandatory_discipline', [{ id: 101 }, { id: 102 }]], ['INSERT INTO individual_study_plan', [{ id: 9 }]],
+    ['FROM individual_study_plan WHERE id', [{ id: 9, student_id: 5, status: 'formed' }]]]);
+  const s = new PlanService(new PlanRepository(db), { acceptedElectives: async () => [7] } as unknown as SelectionClient);
+  await s.form(5, '2027-2028');
+  assert.deepEqual(db.log.filter(([q]) => q.startsWith('INSERT INTO plan_discipline')).map(([, p]) => p[1]), [101, 102, 7]);
+  await assert.rejects(s.approve(9), /signed/);
+  await assert.rejects(s.sign(9, 6), /not your plan/);
+});
+
+test('нагадування за три дні до завершення (FR-15)', () => {
+  assert.equal(ReminderScheduler.isReminderDay(new Date('2027-04-30T20:00:00Z'), new Date('2027-04-27T08:00:00Z')), true);
+  assert.equal(ReminderScheduler.isReminderDay(new Date('2027-04-30T20:00:00Z'), new Date('2027-04-28T08:00:00Z')), false);
+});
+
+test('шлюз: маршрутизація й журналювання змін (NFR-04)', () => {
+  const r = new ApiRouter();
+  assert.equal(r.resolve('/api/selection/2027-2028/available')?.href, 'http://selection-service:8082/selection/2027-2028/available');
+  assert.equal(r.resolve('/api/unknown'), null);
+  assert.equal(AuditLogger.isChange('PUT'), true);
+  assert.equal(AuditLogger.isChange('GET'), false);
+});
+=== END ===
+

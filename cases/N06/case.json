@@ -1,0 +1,9 @@
+{
+  "id": "N06",
+  "changed": "model",
+  "update": "code",
+  "level": "Neutral",
+  "type": "нейтральна зміна",
+  "title": "Нове представлення й autoLayout у workspace.dsl",
+  "expected": []
+}

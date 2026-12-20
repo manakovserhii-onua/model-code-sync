@@ -1,0 +1,48 @@
+{
+  "id": "S01",
+  "changed": "code",
+  "update": "model",
+  "level": "Compound",
+  "type": "складена зміна",
+  "title": "Черга очікування (атрибут, компонент, залежності)",
+  "expected": [
+    {
+      "category": "component",
+      "key": "selection-service/WaitlistManager",
+      "code": {
+        "container": "selection-service",
+        "name": "WaitlistManager"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/SelectionService -> selection-service/WaitlistManager []",
+      "code": {
+        "from": "selection-service/SelectionService",
+        "to": "selection-service/WaitlistManager",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/WaitlistManager -> db [SQL]",
+      "code": {
+        "from": "selection-service/WaitlistManager",
+        "to": "db",
+        "technology": "SQL"
+      },
+      "model": null
+    },
+    {
+      "category": "attribute",
+      "key": "Enrollment.waitlistPosition",
+      "code": {
+        "name": "waitlistPosition",
+        "type": "number [0..1]"
+      },
+      "model": null
+    }
+  ]
+}

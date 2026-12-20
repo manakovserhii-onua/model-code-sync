@@ -1,0 +1,13 @@
+diff --git a/packages/domain/src/Discipline.ts b/packages/domain/src/Discipline.ts
+index a624d16..7927dcf 100644
+--- a/packages/domain/src/Discipline.ts
++++ b/packages/domain/src/Discipline.ts
+@@ -4,7 +4,7 @@ import type { IndividualStudyPlan } from './IndividualStudyPlan.ts';
+ export abstract class Discipline {
+   id!: number;
+   title!: string;
+-  ectsCredits!: number;
++  credits!: number;
+   semester!: number;
+   plans!: IndividualStudyPlan[];
+ }

@@ -1,0 +1,184 @@
+diff --git a/compose.yml b/compose.yml
+index c165f24..c2ecb2c 100644
+--- a/compose.yml
++++ b/compose.yml
+@@ -25,11 +25,10 @@ services:
+       DATABASE_URL: postgres://dean:dean@db:5432/electives
+       CATALOG_URL: http://catalog-service:8081
+       SELECTION_URL: http://selection-service:8082
+-      PLAN_URL: http://plan-service:8083
+       INTEGRATION_URL: http://integration-service:8085
+       EXT_IDP_URL: https://sso.university.local/
+     ports: ["8080:8080"]
+-    depends_on: [db, catalog-service, selection-service, plan-service, integration-service]
++    depends_on: [db, catalog-service, selection-service, integration-service]
+     labels: { c4.technology: "Node.js, TypeScript" }
+   catalog-service:
+     <<: *node
+@@ -49,15 +48,6 @@ services:
+       NOTIFICATION_URL: http://notification-service:8084
+     depends_on: [db, catalog-service, notification-service]
+     labels: { c4.technology: "Node.js, TypeScript" }
+-  plan-service:
+-    <<: *node
+-    command: ["node", "services/plan-service/src/main.ts"]
+-    environment:
+-      PORT: "8083"
+-      DATABASE_URL: postgres://dean:dean@db:5432/electives
+-      SELECTION_URL: http://selection-service:8082
+-    depends_on: [db, selection-service]
+-    labels: { c4.technology: "Node.js, TypeScript" }
+   notification-service:
+     <<: *node
+     command: ["node", "services/notification-service/src/main.ts"]
+diff --git a/gateway/src/ApiRouter.ts b/gateway/src/ApiRouter.ts
+index f778def..4d56ec8 100644
+--- a/gateway/src/ApiRouter.ts
++++ b/gateway/src/ApiRouter.ts
+@@ -6,7 +6,7 @@ export class ApiRouter {
+     ['/api/catalogs', env('CATALOG_URL', 'http://catalog-service:8081')],
+     ['/api/programs', env('CATALOG_URL', 'http://catalog-service:8081')],
+     ['/api/selection', env('SELECTION_URL', 'http://selection-service:8082')],
+-    ['/api/plans', env('PLAN_URL', 'http://plan-service:8083')],
++    ['/api/plans', env('SELECTION_URL', 'http://selection-service:8082')],
+     ['/api/integration', env('INTEGRATION_URL', 'http://integration-service:8085')],
+   ];
+ 
+diff --git a/services/plan-service/package.json b/services/plan-service/package.json
+deleted file mode 100644
+index bbbbfb7..0000000
+--- a/services/plan-service/package.json
++++ /dev/null
+@@ -1,3 +0,0 @@
+-{ "name": "plan-service", "version": "1.0.0", "private": true, "type": "module",
+-  "description": "Індивідуальні навчальні плани: формування, підписання, затвердження",
+-  "scripts": { "start": "node src/main.ts" } }
+diff --git a/services/plan-service/src/SelectionClient.ts b/services/plan-service/src/SelectionClient.ts
+deleted file mode 100644
+index af0ff4b..0000000
+--- a/services/plan-service/src/SelectionClient.ts
++++ /dev/null
+@@ -1,11 +0,0 @@
+-import { callJson, env } from '@mcs/platform';
+-
+-/** Отримує результати вибору студента із selection-service. */
+-export class SelectionClient {
+-  private baseUrl = env('SELECTION_URL', 'http://selection-service:8082');
+-
+-  async acceptedElectives(studentId: number): Promise<number[]> {
+-    const rows = await callJson<{ elective_id: number; status: string }[]>(this.baseUrl, `/selection/students/${studentId}/enrollments`);
+-    return rows.filter((r) => r.status === 'accepted').map((r) => r.elective_id);
+-  }
+-}
+diff --git a/services/plan-service/src/main.ts b/services/plan-service/src/main.ts
+deleted file mode 100644
+index 2f6d43b..0000000
+--- a/services/plan-service/src/main.ts
++++ /dev/null
+@@ -1,8 +0,0 @@
+-import { serve, createPgDb, env } from '@mcs/platform';
+-import { PlanRepository } from './PlanRepository.ts';
+-import { SelectionClient } from './SelectionClient.ts';
+-import { PlanService } from './PlanService.ts';
+-import { PlanController } from './PlanController.ts';
+-
+-const service = new PlanService(new PlanRepository(createPgDb(env('DATABASE_URL'))), new SelectionClient());
+-serve(new PlanController(service).routes(), Number(env('PORT', '8083')));
+diff --git a/services/plan-service/src/PlanController.ts b/services/selection-service/src/PlanController.ts
+similarity index 84%
+rename from services/plan-service/src/PlanController.ts
+rename to services/selection-service/src/PlanController.ts
+index 513c85d..c346959 100644
+--- a/services/plan-service/src/PlanController.ts
++++ b/services/selection-service/src/PlanController.ts
+@@ -10,9 +10,10 @@ export class PlanController {
+   private service: PlanService;
+   constructor(service: PlanService) { this.service = service; }
+ 
+-  routes(): Router {
++  /** Додає маршрути ІНП до маршрутизатора selection-service. */
++  register(router: Router): Router {
+     const s = this.service;
+-    return new Router()
++    return router
+       .on('POST', '/plans', (r) => { need(r, 'deanOffice'); const b = r.body as { studentId: number; academicYear: string }; return s.form(b.studentId, b.academicYear); })
+       .on('POST', '/plans/:id/sign', (r) => s.sign(Number(r.params.id), need(r, 'student')))
+       .on('POST', '/plans/:id/approve', (r) => { need(r, 'dean'); return s.approve(Number(r.params.id)); });
+diff --git a/services/plan-service/src/PlanRepository.ts b/services/selection-service/src/PlanRepository.ts
+similarity index 100%
+rename from services/plan-service/src/PlanRepository.ts
+rename to services/selection-service/src/PlanRepository.ts
+diff --git a/services/plan-service/src/PlanService.ts b/services/selection-service/src/PlanService.ts
+similarity index 77%
+rename from services/plan-service/src/PlanService.ts
+rename to services/selection-service/src/PlanService.ts
+index 7b901c4..62fef65 100644
+--- a/services/plan-service/src/PlanService.ts
++++ b/services/selection-service/src/PlanService.ts
+@@ -1,16 +1,16 @@
+ import { HttpError } from '@mcs/platform';
+ import type { PlanRepository } from './PlanRepository.ts';
+-import type { SelectionClient } from './SelectionClient.ts';
++import type { SelectionRepository } from './SelectionRepository.ts';
+ 
+ /** ІНП: формування з обов'язкових і обраних дисциплін (UC13), підписання студентом (UC14), затвердження деканом (UC15). */
+ export class PlanService {
+   private repo: PlanRepository;
+-  private selection: SelectionClient;
+-  constructor(repo: PlanRepository, selection: SelectionClient) { this.repo = repo; this.selection = selection; }
++  private selection: SelectionRepository;
++  constructor(repo: PlanRepository, selection: SelectionRepository) { this.repo = repo; this.selection = selection; }
+ 
+   async form(studentId: number, academicYear: string) {
+     const mandatory = (await this.repo.mandatoryDisciplines(studentId)).map((d) => d.id);
+-    const electives = await this.selection.acceptedElectives(studentId);
++    const electives = (await this.selection.enrollmentsOfStudent(studentId)).filter((e) => e.status === 'accepted').map((e) => e.elective_id);
+     return this.repo.create(studentId, academicYear, [...mandatory, ...electives]);
+   }
+ 
+diff --git a/services/selection-service/src/main.ts b/services/selection-service/src/main.ts
+index 75913ac..71c31f8 100644
+--- a/services/selection-service/src/main.ts
++++ b/services/selection-service/src/main.ts
+@@ -7,9 +7,14 @@ import { ResultsCalculator } from './ResultsCalculator.ts';
+ import { SelectionService } from './SelectionService.ts';
+ import { StatisticsService } from './StatisticsService.ts';
+ import { SelectionController } from './SelectionController.ts';
++import { PlanRepository } from './PlanRepository.ts';
++import { PlanService } from './PlanService.ts';
++import { PlanController } from './PlanController.ts';
+ 
+-const repo = new SelectionRepository(createPgDb(env('DATABASE_URL')));
++const db = createPgDb(env('DATABASE_URL'));
++const repo = new SelectionRepository(db);
+ const catalogs = new CatalogClient();
+ const selection = new SelectionService(repo, catalogs, new NotificationClient(), new CreditNormChecker(), new ResultsCalculator());
+ const controller = new SelectionController(selection, new StatisticsService(repo, catalogs));
+-serve(controller.routes(), Number(env('PORT', '8082')));
++const plans = new PlanController(new PlanService(new PlanRepository(db), repo));
++serve(plans.register(controller.routes()), Number(env('PORT', '8082')));
+diff --git a/tests/plan-notification-gateway.test.ts b/tests/plan-notification-gateway.test.ts
+index 8fa6c4c..d4b39cc 100644
+--- a/tests/plan-notification-gateway.test.ts
++++ b/tests/plan-notification-gateway.test.ts
+@@ -1,8 +1,8 @@
+ import { test } from 'node:test';
+ import assert from 'node:assert/strict';
+-import { PlanService } from '../services/plan-service/src/PlanService.ts';
+-import { PlanRepository } from '../services/plan-service/src/PlanRepository.ts';
+-import type { SelectionClient } from '../services/plan-service/src/SelectionClient.ts';
++import { PlanService } from '../services/selection-service/src/PlanService.ts';
++import { PlanRepository } from '../services/selection-service/src/PlanRepository.ts';
++import type { SelectionRepository } from '../services/selection-service/src/SelectionRepository.ts';
+ import { ReminderScheduler } from '../services/notification-service/src/ReminderScheduler.ts';
+ import { ApiRouter } from '../gateway/src/ApiRouter.ts';
+ import { AuditLogger } from '../gateway/src/AuditLogger.ts';
+@@ -11,7 +11,7 @@ import { fakeDb } from './fakes.ts';
+ test('ІНП: обов\'язкові + прийняті вибіркові; затвердження після підпису (FR-16, FR-24)', async () => {
+   const db = fakeDb([['FROM mandatory_discipline', [{ id: 101 }, { id: 102 }]], ['INSERT INTO individual_study_plan', [{ id: 9 }]],
+     ['FROM individual_study_plan WHERE id', [{ id: 9, student_id: 5, status: 'formed' }]]]);
+-  const s = new PlanService(new PlanRepository(db), { acceptedElectives: async () => [7] } as unknown as SelectionClient);
++  const s = new PlanService(new PlanRepository(db), { enrollmentsOfStudent: async () => [{ elective_id: 7, status: 'accepted' }, { elective_id: 8, status: 'rejected' }] } as unknown as SelectionRepository);
+   await s.form(5, '2027-2028');
+   assert.deepEqual(db.log.filter(([q]) => q.startsWith('INSERT INTO plan_discipline')).map(([, p]) => p[1]), [101, 102, 7]);
+   await assert.rejects(s.approve(9), /signed/);

@@ -1,0 +1,28 @@
+{
+  "id": "K04",
+  "changed": "code",
+  "update": "model",
+  "level": "Class",
+  "type": "змінено кратність",
+  "title": "Teacher 1 – * ElectiveDiscipline → * – *",
+  "expected": [
+    {
+      "category": "association",
+      "key": "ElectiveDiscipline -- Teacher",
+      "code": {
+        "a": "ElectiveDiscipline",
+        "multA": "*",
+        "b": "Teacher",
+        "multB": "*",
+        "kind": "association"
+      },
+      "model": {
+        "a": "ElectiveDiscipline",
+        "multA": "*",
+        "b": "Teacher",
+        "multB": "1",
+        "kind": "association"
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..d63755a 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -58,6 +58,7 @@ class "ІндивідуальнийНавчальнийПлан" as IndividualSt
+   academicYear : string
+   status : PlanStatus
+   signedAt : Date [0..1]
++  signatureId : string [0..1]
+   approvedAt : Date [0..1]
+ }
+ class "Повідомлення" as Notification {
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..b14794e 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -18,6 +18,7 @@ workspace "Електронний деканат" "Підсистема вибо
+         contingent = softwareSystem "База контингенту" "Студенти, освітні програми, середні бали" "External"
+         schedule = softwareSystem "Система складання розкладу" "Приймає результати вибору" "External"
+         mail = softwareSystem "Поштовий сервер" "Пошта університету" "External"
++        diia = softwareSystem "Дія.Підпис" "Кваліфікований електронний підпис" "External"
+ 
+         electives = softwareSystem "Підсистема вибору вибіркових дисциплін" {
+             shell = container "shell" "Оболонка мікрофронтендів: вхід, меню, маршрутизація між модулями" "TypeScript, Module Federation" "Web Browser"
+@@ -53,6 +54,7 @@ workspace "Електронний деканат" "Підсистема вибо
+                 planLogic = component "PlanService" "Формування, підписання, затвердження ІНП" "TypeScript"
+                 planRepository = component "PlanRepository" "Доступ до даних ІНП" "TypeScript"
+                 planSelectionClient = component "SelectionClient" "Результати вибору студента" "TypeScript"
++                signatureClient = component "SignatureClient" "Підписання ІНП кваліфікованим електронним підписом" "TypeScript"
+             }
+             notificationService = container "notification-service" "Повідомлення й нагадування електронною поштою" "Node.js, TypeScript" {
+                 notificationController = component "NotificationController" "HTTP-маршрути повідомлень" "TypeScript"
+@@ -118,6 +120,8 @@ workspace "Електронний деканат" "Підсистема вибо
+         planLogic -> planSelectionClient "Викликає"
+         planRepository -> db "Читає й пише" "SQL"
+         planSelectionClient -> selectionService "Читає результати вибору" "HTTP/JSON"
++        planLogic -> signatureClient "Викликає"
++        signatureClient -> diia "Підписує ІНП" "HTTPS"
+ 
+         notificationController -> notificationLogic "Викликає"
+         notificationLogic -> notificationRepository "Викликає"

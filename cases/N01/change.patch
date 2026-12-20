@@ -1,0 +1,35 @@
+diff --git a/services/selection-service/src/ResultsCalculator.ts b/services/selection-service/src/ResultsCalculator.ts
+index 08ce204..6d59817 100644
+--- a/services/selection-service/src/ResultsCalculator.ts
++++ b/services/selection-service/src/ResultsCalculator.ts
+@@ -8,19 +8,20 @@ export interface Results { cancelled: number[]; confirmed: number[]; accepted: n
+  */
+ export class ResultsCalculator {
+   calculate(electives: ElectiveLimits[], candidates: Candidate[]): Results {
+-    const r: Results = { cancelled: [], confirmed: [], accepted: [], rejected: [] };
++    const out: Results = { cancelled: [], confirmed: [], accepted: [], rejected: [] };
++    const byElective = new Map<number, Candidate[]>();
++    for (const c of candidates) byElective.set(c.electiveId, [...(byElective.get(c.electiveId) ?? []), c]);
+     for (const e of electives) {
+-      const mine = candidates.filter((c) => c.electiveId === e.id);
+-      if (mine.length < e.min_students) {
+-        r.cancelled.push(e.id);
+-        r.rejected.push(...mine.map((c) => c.enrollmentId));
++      const group = byElective.get(e.id) ?? [];
++      if (group.length < e.min_students) {
++        out.cancelled.push(e.id);
++        group.forEach((c) => out.rejected.push(c.enrollmentId));
+         continue;
+       }
+-      r.confirmed.push(e.id);
+-      const ranked = [...mine].sort((a, b) => b.averageGrade - a.averageGrade || a.studentId - b.studentId);
+-      r.accepted.push(...ranked.slice(0, e.max_students).map((c) => c.enrollmentId));
+-      r.rejected.push(...ranked.slice(e.max_students).map((c) => c.enrollmentId));
++      out.confirmed.push(e.id);
++      group.sort((x, y) => y.averageGrade - x.averageGrade || x.studentId - y.studentId)
++        .forEach((c, i) => (i < e.max_students ? out.accepted : out.rejected).push(c.enrollmentId));
+     }
+-    return r;
++    return out;
+   }
+ }

@@ -1,0 +1,40 @@
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..803ac3a 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -17,7 +17,7 @@ workspace "Електронний деканат" "Підсистема вибо
+         idp = softwareSystem "Корпоративний сервіс автентифікації" "Облікові записи університету" "External"
+         contingent = softwareSystem "База контингенту" "Студенти, освітні програми, середні бали" "External"
+         schedule = softwareSystem "Система складання розкладу" "Приймає результати вибору" "External"
+-        mail = softwareSystem "Поштовий сервер" "Пошта університету" "External"
++        mail = softwareSystem "Поштовий сервер" "Корпоративна пошта університету" "External"
+ 
+         electives = softwareSystem "Підсистема вибору вибіркових дисциплін" {
+             shell = container "shell" "Оболонка мікрофронтендів: вхід, меню, маршрутизація між модулями" "TypeScript, Module Federation" "Web Browser"
+@@ -35,7 +35,7 @@ workspace "Електронний деканат" "Підсистема вибо
+             }
+             catalogService = container "catalog-service" "Каталог дисциплін, період вибору, норми кредитів" "Node.js, TypeScript" {
+                 catalogController = component "CatalogController" "HTTP-маршрути каталогу" "TypeScript"
+-                catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"
++                catalogLogic = component "CatalogService" "Життєвий цикл каталогу: чернетка, погодження, публікація, архів" "TypeScript"
+                 catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"
+             }
+             selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
+@@ -67,7 +67,7 @@ workspace "Електронний деканат" "Підсистема вибо
+                 scheduleExporter = component "ScheduleExporter" "Експорт результатів вибору у CSV" "TypeScript"
+                 integrationRepository = component "IntegrationRepository" "Доступ до даних студентів і записів" "TypeScript"
+             }
+-            db = container "db" "Дані підсистеми" "PostgreSQL 16" "Database"
++            db = container "db" "Каталоги, записи, ІНП, повідомлення, журнал змін" "PostgreSQL 16" "Database"
+         }
+ 
+         # Люди
+@@ -110,7 +110,7 @@ workspace "Електронний деканат" "Підсистема вибо
+         statisticsService -> selectionRepository "Викликає"
+         statisticsService -> catalogClient "Викликає"
+         selectionRepository -> db "Читає й пише" "SQL"
+-        catalogClient -> catalogService "Читає опубліковані каталоги" "HTTP/JSON"
++        catalogClient -> catalogService "Читає опубліковані каталоги, періоди й норми кредитів" "HTTP/JSON"
+         notificationClient -> notificationService "Надсилає повідомлення про скасування" "HTTP/JSON"
+ 
+         planController -> planLogic "Викликає"

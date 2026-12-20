@@ -1,0 +1,19 @@
+{
+  "id": "K01",
+  "changed": "code",
+  "update": "model",
+  "level": "Class",
+  "type": "атрибут додано",
+  "title": "Student.studyForm : StudyForm",
+  "expected": [
+    {
+      "category": "attribute",
+      "key": "Student.studyForm",
+      "code": {
+        "name": "studyForm",
+        "type": "StudyForm"
+      },
+      "model": null
+    }
+  ]
+}

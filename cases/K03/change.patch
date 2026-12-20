@@ -1,0 +1,67 @@
+diff --git a/packages/domain/src/ElectiveDiscipline.ts b/packages/domain/src/ElectiveDiscipline.ts
+index b25166a..b467d8e 100644
+--- a/packages/domain/src/ElectiveDiscipline.ts
++++ b/packages/domain/src/ElectiveDiscipline.ts
+@@ -1,6 +1,6 @@
+ import { Discipline } from './Discipline.ts';
+ import type { Teacher } from './Teacher.ts';
+-import type { StudyGroup } from './StudyGroup.ts';
++import type { ElectiveGroup } from './ElectiveGroup.ts';
+ import type { Enrollment } from './Enrollment.ts';
+ import type { EducationalProgram } from './EducationalProgram.ts';
+ 
+@@ -15,7 +15,7 @@ export class ElectiveDiscipline extends Discipline {
+   status!: ElectiveStatus;
+   teacher!: Teacher;
+   /** @inverse 1 */
+-  groups!: StudyGroup[];
++  groups!: ElectiveGroup[];
+   enrollments!: Enrollment[];
+   /** @inverse * */
+   programs!: EducationalProgram[];
+diff --git a/packages/domain/src/StudyGroup.ts b/packages/domain/src/ElectiveGroup.ts
+similarity index 81%
+rename from packages/domain/src/StudyGroup.ts
+rename to packages/domain/src/ElectiveGroup.ts
+index 52300a8..3644832 100644
+--- a/packages/domain/src/StudyGroup.ts
++++ b/packages/domain/src/ElectiveGroup.ts
+@@ -1,5 +1,5 @@
+ /** Академічна група вибіркової дисципліни (FR-18). */
+-export class StudyGroup {
++export class ElectiveGroup {
+   id!: number;
+   number!: string;
+ }
+diff --git a/packages/domain/src/Enrollment.ts b/packages/domain/src/Enrollment.ts
+index 6e11b3e..986f184 100644
+--- a/packages/domain/src/Enrollment.ts
++++ b/packages/domain/src/Enrollment.ts
+@@ -1,6 +1,6 @@
+ import type { Student } from './Student.ts';
+ import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+-import type { StudyGroup } from './StudyGroup.ts';
++import type { ElectiveGroup } from './ElectiveGroup.ts';
+ 
+ export type EnrollmentStatus = 'submitted' | 'accepted' | 'rejected' | 'cancelled';
+ 
+@@ -12,5 +12,5 @@ export class Enrollment {
+   student!: Student;
+   discipline!: ElectiveDiscipline;
+   /** @inverse * */
+-  group!: StudyGroup | null;
++  group!: ElectiveGroup | null;
+ }
+diff --git a/packages/domain/src/index.ts b/packages/domain/src/index.ts
+index b0e8016..4b11d71 100644
+--- a/packages/domain/src/index.ts
++++ b/packages/domain/src/index.ts
+@@ -8,7 +8,7 @@ export * from './MandatoryDiscipline.ts';
+ export * from './ElectiveDiscipline.ts';
+ export * from './SelectionPeriod.ts';
+ export * from './Enrollment.ts';
+-export * from './StudyGroup.ts';
++export * from './ElectiveGroup.ts';
+ export * from './IndividualStudyPlan.ts';
+ export * from './Notification.ts';
+ export * from './AuditRecord.ts';

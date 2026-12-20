@@ -1,0 +1,42 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..22684fa 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -8,7 +8,19 @@ hide circle
+ hide methods
+ hide empty members
+ skinparam classAttributeIconSize 0
++left to right direction
++skinparam linetype ortho
+ 
++class "Повідомлення" as Notification {
++  type : NotificationType
++  text : string
++  sentAt : Date
++}
++class "ЗаписЖурналу" as AuditRecord {
++  time : Date
++  action : string
++  entity : string
++}
+ class "Користувач" as User {
+   login : string
+   fullName : string
+@@ -60,16 +72,7 @@ class "ІндивідуальнийНавчальнийПлан" as IndividualSt
+   signedAt : Date [0..1]
+   approvedAt : Date [0..1]
+ }
+-class "Повідомлення" as Notification {
+-  type : NotificationType
+-  text : string
+-  sentAt : Date
+-}
+-class "ЗаписЖурналу" as AuditRecord {
+-  time : Date
+-  action : string
+-  entity : string
+-}
++
+ 
+ User <|-- Student
+ User <|-- Teacher

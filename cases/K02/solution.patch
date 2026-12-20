@@ -1,0 +1,13 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..527cd87 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -52,7 +52,7 @@ class "ЗаписНаДисципліну" as Enrollment {
+   status : EnrollmentStatus
+ }
+ class "Група" as StudyGroup {
+-  number : string
++  number : number
+ }
+ class "ІндивідуальнийНавчальнийПлан" as IndividualStudyPlan {
+   academicYear : string

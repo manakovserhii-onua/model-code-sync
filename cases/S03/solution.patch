@@ -1,0 +1,135 @@
+diff --git a/compose.yml b/compose.yml
+index c165f24..23d0f4f 100644
+--- a/compose.yml
++++ b/compose.yml
+@@ -56,6 +56,7 @@ services:
+       PORT: "8083"
+       DATABASE_URL: postgres://dean:dean@db:5432/electives
+       SELECTION_URL: http://selection-service:8082
++      EXT_DIIA_URL: https://diia-sign.university.local/api/
+     depends_on: [db, selection-service]
+     labels: { c4.technology: "Node.js, TypeScript" }
+   notification-service:
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..ed0b47b 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -20,7 +20,7 @@ CREATE TABLE study_group (id serial PRIMARY KEY, elective_id int NOT NULL REFERE
+ CREATE TABLE enrollment (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, elective_id int NOT NULL REFERENCES elective_discipline,
+   status text NOT NULL, enrolled_at timestamptz NOT NULL, group_id int REFERENCES study_group);
+ CREATE TABLE individual_study_plan (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, academic_year text NOT NULL,
+-  status text NOT NULL, signed_at timestamptz, approved_at timestamptz);
++  status text NOT NULL, signed_at timestamptz, signature_id text, approved_at timestamptz);
+ CREATE TABLE plan_discipline (plan_id int REFERENCES individual_study_plan ON DELETE CASCADE, discipline_id int NOT NULL,
+   PRIMARY KEY (plan_id, discipline_id));
+ CREATE TABLE notification (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, type text NOT NULL, text text NOT NULL,
+diff --git a/packages/domain/src/IndividualStudyPlan.ts b/packages/domain/src/IndividualStudyPlan.ts
+index 421f43c..ecc56f6 100644
+--- a/packages/domain/src/IndividualStudyPlan.ts
++++ b/packages/domain/src/IndividualStudyPlan.ts
+@@ -9,6 +9,7 @@ export class IndividualStudyPlan {
+   academicYear!: string;
+   status!: PlanStatus;
+   signedAt!: Date | null;
++  signatureId!: string | null;
+   approvedAt!: Date | null;
+   student!: Student;
+   disciplines!: Discipline[];
+diff --git a/services/plan-service/src/PlanRepository.ts b/services/plan-service/src/PlanRepository.ts
+index 295d099..a66d113 100644
+--- a/services/plan-service/src/PlanRepository.ts
++++ b/services/plan-service/src/PlanRepository.ts
+@@ -25,8 +25,8 @@ export class PlanRepository {
+     return plan;
+   }
+ 
+-  async sign(id: number): Promise<void> {
+-    await this.db.query(`UPDATE individual_study_plan SET status = 'signed', signed_at = now() WHERE id = $1`, [id]);
++  async sign(id: number, signatureId: string): Promise<void> {
++    await this.db.query(`UPDATE individual_study_plan SET status = 'signed', signed_at = now(), signature_id = $2 WHERE id = $1`, [id, signatureId]);
+   }
+ 
+   async approve(id: number): Promise<void> {
+diff --git a/services/plan-service/src/PlanService.ts b/services/plan-service/src/PlanService.ts
+index 7b901c4..c9718fa 100644
+--- a/services/plan-service/src/PlanService.ts
++++ b/services/plan-service/src/PlanService.ts
+@@ -1,12 +1,16 @@
+ import { HttpError } from '@mcs/platform';
+ import type { PlanRepository } from './PlanRepository.ts';
+ import type { SelectionClient } from './SelectionClient.ts';
++import type { SignatureClient } from './SignatureClient.ts';
+ 
+ /** ІНП: формування з обов'язкових і обраних дисциплін (UC13), підписання студентом (UC14), затвердження деканом (UC15). */
+ export class PlanService {
+   private repo: PlanRepository;
+   private selection: SelectionClient;
+-  constructor(repo: PlanRepository, selection: SelectionClient) { this.repo = repo; this.selection = selection; }
++  private signature: SignatureClient;
++  constructor(repo: PlanRepository, selection: SelectionClient, signature: SignatureClient) {
++    this.repo = repo; this.selection = selection; this.signature = signature;
++  }
+ 
+   async form(studentId: number, academicYear: string) {
+     const mandatory = (await this.repo.mandatoryDisciplines(studentId)).map((d) => d.id);
+@@ -18,7 +22,7 @@ export class PlanService {
+     const p = await this.require(planId);
+     if (p.student_id !== studentId) throw new HttpError(403, 'not your plan');
+     if (p.status !== 'formed') throw new HttpError(409, `plan is ${p.status}`);
+-    await this.repo.sign(planId);
++    await this.repo.sign(planId, await this.signature.sign(planId, studentId));
+   }
+ 
+   async approve(planId: number) {
+diff --git a/services/plan-service/src/SignatureClient.ts b/services/plan-service/src/SignatureClient.ts
+new file mode 100644
+index 0000000..738ba71
+--- /dev/null
++++ b/services/plan-service/src/SignatureClient.ts
+@@ -0,0 +1,11 @@
++import { callJson, env } from '@mcs/platform';
++
++/** Підписання ІНП кваліфікованим електронним підписом через «Дія.Підпис» (FR-17). */
++export class SignatureClient {
++  private baseUrl = env('EXT_DIIA_URL', 'https://diia-sign.university.local/api/');
++
++  async sign(planId: number, studentId: number): Promise<string> {
++    const r = await callJson<{ signatureId: string }>(this.baseUrl, 'signatures', { method: 'POST', body: { document: `isp-${planId}`, signer: studentId } });
++    return r.signatureId;
++  }
++}
+diff --git a/services/plan-service/src/main.ts b/services/plan-service/src/main.ts
+index 2f6d43b..e4ad7d5 100644
+--- a/services/plan-service/src/main.ts
++++ b/services/plan-service/src/main.ts
+@@ -3,6 +3,7 @@ import { PlanRepository } from './PlanRepository.ts';
+ import { SelectionClient } from './SelectionClient.ts';
+ import { PlanService } from './PlanService.ts';
+ import { PlanController } from './PlanController.ts';
++import { SignatureClient } from './SignatureClient.ts';
+ 
+-const service = new PlanService(new PlanRepository(createPgDb(env('DATABASE_URL'))), new SelectionClient());
++const service = new PlanService(new PlanRepository(createPgDb(env('DATABASE_URL'))), new SelectionClient(), new SignatureClient());
+ serve(new PlanController(service).routes(), Number(env('PORT', '8083')));
+diff --git a/tests/plan-notification-gateway.test.ts b/tests/plan-notification-gateway.test.ts
+index 8fa6c4c..69b92ff 100644
+--- a/tests/plan-notification-gateway.test.ts
++++ b/tests/plan-notification-gateway.test.ts
+@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
+ import { PlanService } from '../services/plan-service/src/PlanService.ts';
+ import { PlanRepository } from '../services/plan-service/src/PlanRepository.ts';
+ import type { SelectionClient } from '../services/plan-service/src/SelectionClient.ts';
++import type { SignatureClient } from '../services/plan-service/src/SignatureClient.ts';
+ import { ReminderScheduler } from '../services/notification-service/src/ReminderScheduler.ts';
+ import { ApiRouter } from '../gateway/src/ApiRouter.ts';
+ import { AuditLogger } from '../gateway/src/AuditLogger.ts';
+@@ -11,7 +12,8 @@ import { fakeDb } from './fakes.ts';
+ test('ІНП: обов\'язкові + прийняті вибіркові; затвердження після підпису (FR-16, FR-24)', async () => {
+   const db = fakeDb([['FROM mandatory_discipline', [{ id: 101 }, { id: 102 }]], ['INSERT INTO individual_study_plan', [{ id: 9 }]],
+     ['FROM individual_study_plan WHERE id', [{ id: 9, student_id: 5, status: 'formed' }]]]);
+-  const s = new PlanService(new PlanRepository(db), { acceptedElectives: async () => [7] } as unknown as SelectionClient);
++  const s = new PlanService(new PlanRepository(db), { acceptedElectives: async () => [7] } as unknown as SelectionClient,
++    { sign: async () => 'sig-1' } as unknown as SignatureClient);
+   await s.form(5, '2027-2028');
+   assert.deepEqual(db.log.filter(([q]) => q.startsWith('INSERT INTO plan_discipline')).map(([, p]) => p[1]), [101, 102, 7]);
+   await assert.rejects(s.approve(9), /signed/);

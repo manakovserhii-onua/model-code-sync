@@ -1,0 +1,29 @@
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..8bc0ea8 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -40,8 +40,7 @@ workspace "Електронний деканат" "Підсистема вибо
+             }
+             selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
+                 selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+-                selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків" "TypeScript"
+-                statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"
++                selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків, статистика, списки груп" "TypeScript"
+                 creditNormChecker = component "CreditNormChecker" "Перевірка норми кредитів" "TypeScript"
+                 resultsCalculator = component "ResultsCalculator" "Скасування за мінімумом, відбір за середнім балом" "TypeScript"
+                 selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"
+@@ -101,14 +100,11 @@ workspace "Електронний деканат" "Підсистема вибо
+         catalogRepository -> db "Читає й пише" "SQL"
+ 
+         selectionController -> selectionLogic "Викликає"
+-        selectionController -> statisticsService "Викликає"
+         selectionLogic -> selectionRepository "Викликає"
+         selectionLogic -> catalogClient "Викликає"
+         selectionLogic -> notificationClient "Викликає"
+         selectionLogic -> creditNormChecker "Викликає"
+         selectionLogic -> resultsCalculator "Викликає"
+-        statisticsService -> selectionRepository "Викликає"
+-        statisticsService -> catalogClient "Викликає"
+         selectionRepository -> db "Читає й пише" "SQL"
+         catalogClient -> catalogService "Читає опубліковані каталоги" "HTTP/JSON"
+         notificationClient -> notificationService "Надсилає повідомлення про скасування" "HTTP/JSON"

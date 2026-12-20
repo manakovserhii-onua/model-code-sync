@@ -1,0 +1,25 @@
+diff --git a/services/catalog-service/src/CatalogService.ts b/services/catalog-service/src/CatalogService.ts
+index 0b202fb..ee3ddf0 100644
+--- a/services/catalog-service/src/CatalogService.ts
++++ b/services/catalog-service/src/CatalogService.ts
+@@ -11,6 +11,7 @@ export class CatalogService {
+   private repo: CatalogRepository;
+   constructor(repo: CatalogRepository) { this.repo = repo; }
+ 
++  /** Створює чернетку каталогу на навчальний рік. */
+   createCatalog(programId: number, academicYear: string) {
+     return this.repo.insertCatalog(programId, academicYear);
+   }
+@@ -36,8 +37,11 @@ export class CatalogService {
+     return items.length;
+   }
+ 
++  // Період вибору встановлює деканат (FR-10); перевіряємо лише порядок дат.
+   async setPeriod(catalogId: number, startDate: string, endDate: string) {
+-    if (new Date(startDate) >= new Date(endDate)) throw new HttpError(400, 'period start must precede its end');
++    if (new Date(startDate) >= new Date(endDate)) {
++      throw new HttpError(400, 'period start must precede its end');
++    }
+     await this.requireCatalog(catalogId);
+     await this.repo.upsertPeriod({ catalog_id: catalogId, start_date: startDate, end_date: endDate });
+   }

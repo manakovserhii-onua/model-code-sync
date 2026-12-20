@@ -1,0 +1,212 @@
+{
+  "id": "S04",
+  "changed": "model",
+  "update": "code",
+  "level": "Compound",
+  "type": "складена зміна",
+  "title": "plan-service вилучено, компоненти перенесено до selection-service",
+  "expected": [
+    {
+      "category": "container",
+      "key": "plan-service",
+      "code": {
+        "name": "plan-service",
+        "technology": "Node.js, TypeScript"
+      },
+      "model": null
+    },
+    {
+      "category": "container-dependency",
+      "key": "gateway -> plan-service [HTTP/JSON]",
+      "code": {
+        "from": "gateway",
+        "to": "plan-service",
+        "technology": "HTTP/JSON"
+      },
+      "model": null
+    },
+    {
+      "category": "container-dependency",
+      "key": "plan-service -> db [SQL]",
+      "code": {
+        "from": "plan-service",
+        "to": "db",
+        "technology": "SQL"
+      },
+      "model": null
+    },
+    {
+      "category": "container-dependency",
+      "key": "plan-service -> selection-service [HTTP/JSON]",
+      "code": {
+        "from": "plan-service",
+        "to": "selection-service",
+        "technology": "HTTP/JSON"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "plan-service/PlanController",
+      "code": {
+        "container": "plan-service",
+        "name": "PlanController"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "plan-service/PlanRepository",
+      "code": {
+        "container": "plan-service",
+        "name": "PlanRepository"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "plan-service/PlanService",
+      "code": {
+        "container": "plan-service",
+        "name": "PlanService"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "plan-service/SelectionClient",
+      "code": {
+        "container": "plan-service",
+        "name": "SelectionClient"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "selection-service/PlanController",
+      "code": null,
+      "model": {
+        "container": "selection-service",
+        "name": "PlanController"
+      }
+    },
+    {
+      "category": "component",
+      "key": "selection-service/PlanRepository",
+      "code": null,
+      "model": {
+        "container": "selection-service",
+        "name": "PlanRepository"
+      }
+    },
+    {
+      "category": "component",
+      "key": "selection-service/PlanService",
+      "code": null,
+      "model": {
+        "container": "selection-service",
+        "name": "PlanService"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "gateway/ApiRouter -> plan-service [HTTP/JSON]",
+      "code": {
+        "from": "gateway/ApiRouter",
+        "to": "plan-service",
+        "technology": "HTTP/JSON"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "plan-service/PlanController -> plan-service/PlanService []",
+      "code": {
+        "from": "plan-service/PlanController",
+        "to": "plan-service/PlanService",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "plan-service/PlanRepository -> db [SQL]",
+      "code": {
+        "from": "plan-service/PlanRepository",
+        "to": "db",
+        "technology": "SQL"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "plan-service/PlanService -> plan-service/PlanRepository []",
+      "code": {
+        "from": "plan-service/PlanService",
+        "to": "plan-service/PlanRepository",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "plan-service/PlanService -> plan-service/SelectionClient []",
+      "code": {
+        "from": "plan-service/PlanService",
+        "to": "plan-service/SelectionClient",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "plan-service/SelectionClient -> selection-service [HTTP/JSON]",
+      "code": {
+        "from": "plan-service/SelectionClient",
+        "to": "selection-service",
+        "technology": "HTTP/JSON"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/PlanController -> selection-service/PlanService []",
+      "code": null,
+      "model": {
+        "from": "selection-service/PlanController",
+        "to": "selection-service/PlanService",
+        "technology": ""
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/PlanRepository -> db [SQL]",
+      "code": null,
+      "model": {
+        "from": "selection-service/PlanRepository",
+        "to": "db",
+        "technology": "SQL"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/PlanService -> selection-service/PlanRepository []",
+      "code": null,
+      "model": {
+        "from": "selection-service/PlanService",
+        "to": "selection-service/PlanRepository",
+        "technology": ""
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/PlanService -> selection-service/SelectionRepository []",
+      "code": null,
+      "model": {
+        "from": "selection-service/PlanService",
+        "to": "selection-service/SelectionRepository",
+        "technology": ""
+      }
+    }
+  ]
+}

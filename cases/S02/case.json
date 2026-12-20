@@ -1,0 +1,56 @@
+{
+  "id": "S02",
+  "changed": "code",
+  "update": "model",
+  "level": "Compound",
+  "type": "складена зміна",
+  "title": "Багатомовність повідомлень (атрибути, компонент, залежність)",
+  "expected": [
+    {
+      "category": "component",
+      "key": "notification-service/Translator",
+      "code": {
+        "container": "notification-service",
+        "name": "Translator"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "notification-service/NotificationService -> notification-service/Translator []",
+      "code": {
+        "from": "notification-service/NotificationService",
+        "to": "notification-service/Translator",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "attribute",
+      "key": "Notification.body",
+      "code": {
+        "name": "body",
+        "type": "string"
+      },
+      "model": null
+    },
+    {
+      "category": "attribute",
+      "key": "Notification.text",
+      "code": null,
+      "model": {
+        "name": "text",
+        "type": "string"
+      }
+    },
+    {
+      "category": "attribute",
+      "key": "User.language",
+      "code": {
+        "name": "language",
+        "type": "Language"
+      },
+      "model": null
+    }
+  ]
+}

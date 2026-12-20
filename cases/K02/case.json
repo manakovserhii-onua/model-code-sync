@@ -1,0 +1,22 @@
+{
+  "id": "K02",
+  "changed": "code",
+  "update": "model",
+  "level": "Class",
+  "type": "змінено тип атрибута",
+  "title": "StudyGroup.number : string → number",
+  "expected": [
+    {
+      "category": "attribute",
+      "key": "StudyGroup.number",
+      "code": {
+        "name": "number",
+        "type": "number"
+      },
+      "model": {
+        "name": "number",
+        "type": "string"
+      }
+    }
+  ]
+}

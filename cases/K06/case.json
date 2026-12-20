@@ -1,0 +1,43 @@
+{
+  "id": "K06",
+  "changed": "code",
+  "update": "model",
+  "level": "Class",
+  "type": "змінено узагальнення",
+  "title": "Абстрактний клас Employee між User і Teacher",
+  "expected": [
+    {
+      "category": "class",
+      "key": "Employee",
+      "code": "Employee",
+      "model": null
+    },
+    {
+      "category": "generalization",
+      "key": "Employee -> User",
+      "code": {
+        "child": "Employee",
+        "parent": "User"
+      },
+      "model": null
+    },
+    {
+      "category": "generalization",
+      "key": "Teacher -> Employee",
+      "code": {
+        "child": "Teacher",
+        "parent": "Employee"
+      },
+      "model": null
+    },
+    {
+      "category": "generalization",
+      "key": "Teacher -> User",
+      "code": null,
+      "model": {
+        "child": "Teacher",
+        "parent": "User"
+      }
+    }
+  ]
+}

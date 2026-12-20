@@ -1,0 +1,28 @@
+{
+  "id": "K09",
+  "changed": "model",
+  "update": "code",
+  "level": "Class",
+  "type": "атрибут перейменовано",
+  "title": "Discipline.ectsCredits → credits",
+  "expected": [
+    {
+      "category": "attribute",
+      "key": "Discipline.ectsCredits",
+      "code": {
+        "name": "ectsCredits",
+        "type": "number"
+      },
+      "model": null
+    },
+    {
+      "category": "attribute",
+      "key": "Discipline.credits",
+      "code": null,
+      "model": {
+        "name": "credits",
+        "type": "number"
+      }
+    }
+  ]
+}

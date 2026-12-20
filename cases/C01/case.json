@@ -1,0 +1,50 @@
+{
+  "id": "C01",
+  "changed": "code",
+  "update": "model",
+  "level": "Container",
+  "type": "змінено протокол",
+  "title": "Листи надсилаються через HTTPS API поштового сервісу замість SMTP",
+  "expected": [
+    {
+      "category": "container-dependency",
+      "key": "notification-service -> mail [HTTPS]",
+      "code": {
+        "from": "notification-service",
+        "to": "mail",
+        "technology": "HTTPS"
+      },
+      "model": null
+    },
+    {
+      "category": "container-dependency",
+      "key": "notification-service -> mail [SMTP]",
+      "code": null,
+      "model": {
+        "from": "notification-service",
+        "to": "mail",
+        "technology": "SMTP"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "notification-service/MailSender -> mail [HTTPS]",
+      "code": {
+        "from": "notification-service/MailSender",
+        "to": "mail",
+        "technology": "HTTPS"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "notification-service/MailSender -> mail [SMTP]",
+      "code": null,
+      "model": {
+        "from": "notification-service/MailSender",
+        "to": "mail",
+        "technology": "SMTP"
+      }
+    }
+  ]
+}

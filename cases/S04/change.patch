@@ -1,0 +1,56 @@
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..332fef2 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -38,7 +38,7 @@ workspace "Електронний деканат" "Підсистема вибо
+                 catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"
+                 catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"
+             }
+-            selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
++            selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика, індивідуальні навчальні плани" "Node.js, TypeScript" {
+                 selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+                 selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків" "TypeScript"
+                 statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"
+@@ -47,12 +47,9 @@ workspace "Електронний деканат" "Підсистема вибо
+                 selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"
+                 catalogClient = component "CatalogClient" "Читання опублікованих каталогів" "TypeScript"
+                 notificationClient = component "NotificationClient" "Повідомлення про скасування" "TypeScript"
+-            }
+-            planService = container "plan-service" "Індивідуальні навчальні плани" "Node.js, TypeScript" {
+                 planController = component "PlanController" "HTTP-маршрути ІНП" "TypeScript"
+                 planLogic = component "PlanService" "Формування, підписання, затвердження ІНП" "TypeScript"
+                 planRepository = component "PlanRepository" "Доступ до даних ІНП" "TypeScript"
+-                planSelectionClient = component "SelectionClient" "Результати вибору студента" "TypeScript"
+             }
+             notificationService = container "notification-service" "Повідомлення й нагадування електронною поштою" "Node.js, TypeScript" {
+                 notificationController = component "NotificationController" "HTTP-маршрути повідомлень" "TypeScript"
+@@ -91,7 +88,6 @@ workspace "Електронний деканат" "Підсистема вибо
+         authMiddleware -> idp "Перевіряє токен" "HTTPS"
+         apiRouter -> catalogService "Передає запити" "HTTP/JSON"
+         apiRouter -> selectionService "Передає запити" "HTTP/JSON"
+-        apiRouter -> planService "Передає запити" "HTTP/JSON"
+         apiRouter -> integrationService "Передає запити" "HTTP/JSON"
+         auditLogger -> db "Записує журнал" "SQL"
+         roleRegistry -> db "Читає й змінює ролі" "SQL"
+@@ -115,9 +111,8 @@ workspace "Електронний деканат" "Підсистема вибо
+ 
+         planController -> planLogic "Викликає"
+         planLogic -> planRepository "Викликає"
+-        planLogic -> planSelectionClient "Викликає"
++        planLogic -> selectionRepository "Викликає"
+         planRepository -> db "Читає й пише" "SQL"
+-        planSelectionClient -> selectionService "Читає результати вибору" "HTTP/JSON"
+ 
+         notificationController -> notificationLogic "Викликає"
+         notificationLogic -> notificationRepository "Викликає"
+@@ -158,10 +153,6 @@ workspace "Електронний деканат" "Підсистема вибо
+             include *
+             autoLayout lr
+         }
+-        component planService "Plans" {
+-            include *
+-            autoLayout lr
+-        }
+         component notificationService "Notifications" {
+             include *
+             autoLayout lr

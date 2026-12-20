@@ -1,0 +1,164 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..3d65ddb 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -1,5 +1,6 @@
+ -- Схема БД підсистеми вибору вибіркових дисциплін (еталонна реалізація v1.0).
+-CREATE TABLE app_user (id int PRIMARY KEY, login text UNIQUE NOT NULL, full_name text NOT NULL, role text NOT NULL, email text NOT NULL);
++CREATE TABLE app_user (id int PRIMARY KEY, login text UNIQUE NOT NULL, full_name text NOT NULL, role text NOT NULL, email text NOT NULL,
++  language text NOT NULL DEFAULT 'uk');
+ CREATE TABLE educational_program (id serial PRIMARY KEY, title text NOT NULL, credit_norm numeric(4,1) NOT NULL);
+ CREATE TABLE student (id int PRIMARY KEY REFERENCES app_user, program_id int NOT NULL REFERENCES educational_program,
+   year int NOT NULL, average_grade numeric(5,2) NOT NULL);
+@@ -23,7 +24,7 @@ CREATE TABLE individual_study_plan (id serial PRIMARY KEY, student_id int NOT NU
+   status text NOT NULL, signed_at timestamptz, approved_at timestamptz);
+ CREATE TABLE plan_discipline (plan_id int REFERENCES individual_study_plan ON DELETE CASCADE, discipline_id int NOT NULL,
+   PRIMARY KEY (plan_id, discipline_id));
+-CREATE TABLE notification (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, type text NOT NULL, text text NOT NULL,
++CREATE TABLE notification (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, type text NOT NULL, body text NOT NULL,
+   sent_at timestamptz NOT NULL);
+ CREATE TABLE audit_record (id serial PRIMARY KEY, user_id int NOT NULL REFERENCES app_user, time timestamptz NOT NULL,
+   action text NOT NULL, entity text NOT NULL);
+diff --git a/packages/domain/src/Notification.ts b/packages/domain/src/Notification.ts
+index 2c3b5a7..dd3d821 100644
+--- a/packages/domain/src/Notification.ts
++++ b/packages/domain/src/Notification.ts
+@@ -4,6 +4,6 @@ export type NotificationType = 'reminder' | 'cancellation' | 'reselection';
+ export class Notification {
+   id!: number;
+   type!: NotificationType;
+-  text!: string;
++  body!: string;
+   sentAt!: Date;
+ }
+diff --git a/packages/domain/src/User.ts b/packages/domain/src/User.ts
+index 54ac954..abc88a1 100644
+--- a/packages/domain/src/User.ts
++++ b/packages/domain/src/User.ts
+@@ -1,5 +1,7 @@
+ import type { AuditRecord } from './AuditRecord.ts';
+ 
++export type Language = 'uk' | 'en';
++
+ export type UserRole = 'student' | 'guarantor' | 'academicOffice' | 'deanOffice' | 'dean' | 'teacher' | 'admin';
+ 
+ /** Користувач системи (автентифікується корпоративним обліковим записом, FR-05). */
+@@ -9,6 +11,7 @@ export class User {
+   fullName!: string;
+   role!: UserRole;
+   email!: string;
++  language!: Language;
+   /** @inverse 1 */
+   auditRecords!: AuditRecord[];
+ }
+diff --git a/services/notification-service/src/NotificationRepository.ts b/services/notification-service/src/NotificationRepository.ts
+index 176fb36..6276533 100644
+--- a/services/notification-service/src/NotificationRepository.ts
++++ b/services/notification-service/src/NotificationRepository.ts
+@@ -1,17 +1,17 @@
+ import type { Db } from '@mcs/platform';
+-import type { NotificationType } from '@mcs/domain';
++import type { Language, NotificationType } from '@mcs/domain';
+ 
+ export class NotificationRepository {
+   private db: Db;
+   constructor(db: Db) { this.db = db; }
+ 
+-  async emails(studentIds: number[]): Promise<{ id: number; email: string }[]> {
++  async emails(studentIds: number[]): Promise<{ id: number; email: string; language: Language }[]> {
+     if (studentIds.length === 0) return [];
+-    return this.db.query('SELECT id, email FROM app_user WHERE id = ANY($1)', [studentIds]);
++    return this.db.query('SELECT id, email, language FROM app_user WHERE id = ANY($1)', [studentIds]);
+   }
+ 
+-  async save(studentId: number, type: NotificationType, text: string): Promise<void> {
+-    await this.db.query('INSERT INTO notification (student_id, type, text, sent_at) VALUES ($1, $2, $3, now())', [studentId, type, text]);
++  async save(studentId: number, type: NotificationType, body: string): Promise<void> {
++    await this.db.query('INSERT INTO notification (student_id, type, body, sent_at) VALUES ($1, $2, $3, now())', [studentId, type, body]);
+   }
+ 
+   async alreadySent(studentId: number, type: NotificationType, since: string): Promise<boolean> {
+diff --git a/services/notification-service/src/NotificationService.ts b/services/notification-service/src/NotificationService.ts
+index 47a524a..ddd1d0b 100644
+--- a/services/notification-service/src/NotificationService.ts
++++ b/services/notification-service/src/NotificationService.ts
+@@ -1,28 +1,29 @@
+ import type { NotificationRepository } from './NotificationRepository.ts';
+ import type { MailSender } from './MailSender.ts';
++import type { Translator } from './Translator.ts';
+ 
+-/** Повідомлення про скасування дисципліни й можливість повторного вибору (FR-12), нагадування (FR-15). */
++/** Повідомлення про скасування дисципліни й можливість повторного вибору (FR-12), нагадування (FR-15) мовою студента. */
+ export class NotificationService {
+   private repo: NotificationRepository;
+   private mail: MailSender;
+-  constructor(repo: NotificationRepository, mail: MailSender) { this.repo = repo; this.mail = mail; }
++  private i18n: Translator;
++  constructor(repo: NotificationRepository, mail: MailSender, i18n: Translator) { this.repo = repo; this.mail = mail; this.i18n = i18n; }
+ 
+   async cancellation(studentIds: number[], electiveTitle: string, reselectUntil: string) {
+-    const text = `Дисципліну «${electiveTitle}» скасовано: її обрало менше студентів, ніж потрібно. ` +
+-      `Повторний вибір доступний до ${reselectUntil.slice(0, 10)}.`;
+     for (const s of await this.repo.emails(studentIds)) {
+-      await this.mail.send(s.email, 'Скасування вибіркової дисципліни', text);
+-      await this.repo.save(s.id, 'cancellation', text);
++      const body = this.i18n.t('cancellation', s.language, { title: electiveTitle, date: reselectUntil.slice(0, 10) });
++      await this.mail.send(s.email, this.i18n.t('cancellationSubject', s.language), body);
++      await this.repo.save(s.id, 'cancellation', body);
+     }
+   }
+ 
+   async reminder(studentIds: number[], endDate: string, since: string) {
+-    const text = `Нагадуємо: вибір дисциплін завершується ${endDate.slice(0, 10)}, а ви ще не зробили вибору.`;
+     let sent = 0;
+     for (const s of await this.repo.emails(studentIds)) {
+       if (await this.repo.alreadySent(s.id, 'reminder', since)) continue;
+-      await this.mail.send(s.email, 'Нагадування про вибір дисциплін', text);
+-      await this.repo.save(s.id, 'reminder', text);
++      const body = this.i18n.t('reminder', s.language, { date: endDate.slice(0, 10) });
++      await this.mail.send(s.email, this.i18n.t('reminderSubject', s.language), body);
++      await this.repo.save(s.id, 'reminder', body);
+       sent++;
+     }
+     return sent;
+diff --git a/services/notification-service/src/Translator.ts b/services/notification-service/src/Translator.ts
+new file mode 100644
+index 0000000..78d2872
+--- /dev/null
++++ b/services/notification-service/src/Translator.ts
+@@ -0,0 +1,21 @@
++import type { Language } from '@mcs/domain';
++
++const MESSAGES = {
++  cancellationSubject: { uk: 'Скасування вибіркової дисципліни', en: 'Elective course cancelled' },
++  cancellation: {
++    uk: 'Дисципліну «{title}» скасовано: її обрало менше студентів, ніж потрібно. Повторний вибір доступний до {date}.',
++    en: 'The elective course "{title}" has been cancelled because too few students chose it. You can choose again until {date}.',
++  },
++  reminderSubject: { uk: 'Нагадування про вибір дисциплін', en: 'Reminder: choose your electives' },
++  reminder: {
++    uk: 'Нагадуємо: вибір дисциплін завершується {date}, а ви ще не зробили вибору.',
++    en: 'Reminder: elective selection closes on {date} and you have not made your choice yet.',
++  },
++} as const;
++
++/** Тексти повідомлень українською та англійською (NFR-06). */
++export class Translator {
++  t(key: keyof typeof MESSAGES, lang: Language, params: Record<string, string> = {}): string {
++    return MESSAGES[key][lang].replace(/\{(\w+)\}/g, (_, k: string) => params[k] ?? '');
++  }
++}
+diff --git a/services/notification-service/src/main.ts b/services/notification-service/src/main.ts
+index 7c4f2ec..f5dd35b 100644
+--- a/services/notification-service/src/main.ts
++++ b/services/notification-service/src/main.ts
+@@ -4,7 +4,8 @@ import { MailSender } from './MailSender.ts';
+ import { NotificationService } from './NotificationService.ts';
+ import { ReminderScheduler } from './ReminderScheduler.ts';
+ import { NotificationController } from './NotificationController.ts';
++import { Translator } from './Translator.ts';
+ 
+-const service = new NotificationService(new NotificationRepository(createPgDb(env('DATABASE_URL'))), new MailSender());
++const service = new NotificationService(new NotificationRepository(createPgDb(env('DATABASE_URL'))), new MailSender(), new Translator());
+ new ReminderScheduler(service).start();
+ serve(new NotificationController(service).routes(), Number(env('PORT', '8084')));

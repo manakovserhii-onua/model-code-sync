@@ -1,0 +1,20 @@
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..9e13c85 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -37,6 +37,7 @@ workspace "Електронний деканат" "Підсистема вибо
+                 catalogController = component "CatalogController" "HTTP-маршрути каталогу" "TypeScript"
+                 catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"
+                 catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"
++                electiveValidator = component "ElectiveValidator" "Перевірка даних вибіркової дисципліни" "TypeScript"
+             }
+             selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
+                 selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+@@ -98,6 +99,7 @@ workspace "Електронний деканат" "Підсистема вибо
+ 
+         catalogController -> catalogLogic "Викликає"
+         catalogLogic -> catalogRepository "Викликає"
++        catalogLogic -> electiveValidator "Викликає"
+         catalogRepository -> db "Читає й пише" "SQL"
+ 
+         selectionController -> selectionLogic "Викликає"

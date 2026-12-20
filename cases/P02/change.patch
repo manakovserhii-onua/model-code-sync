@@ -1,0 +1,48 @@
+diff --git a/services/catalog-service/src/CatalogService.ts b/services/catalog-service/src/CatalogService.ts
+index 0b202fb..e07d511 100644
+--- a/services/catalog-service/src/CatalogService.ts
++++ b/services/catalog-service/src/CatalogService.ts
+@@ -1,6 +1,7 @@
+ import { HttpError } from '@mcs/platform';
+ import type { CatalogStatus } from '@mcs/domain';
+ import type { CatalogRepository, ElectiveRow } from './CatalogRepository.ts';
++import { ElectiveValidator } from './ElectiveValidator.ts';
+ 
+ const NEXT: Record<CatalogStatus, CatalogStatus | null> = {
+   draft: 'approved', approved: 'published', published: 'archived', archived: null,
+@@ -9,6 +10,7 @@ const NEXT: Record<CatalogStatus, CatalogStatus | null> = {
+ /** Життєвий цикл каталогу: формування → погодження → публікація → архів (UC01-UC03, UC08, UC20, UC21). */
+ export class CatalogService {
+   private repo: CatalogRepository;
++  private validator = new ElectiveValidator();
+   constructor(repo: CatalogRepository) { this.repo = repo; }
+ 
+   createCatalog(programId: number, academicYear: string) {
+@@ -18,7 +20,7 @@ export class CatalogService {
+   async addElective(catalogId: number, e: Omit<ElectiveRow, 'id' | 'status' | 'catalog_id'>) {
+     const c = await this.requireCatalog(catalogId);
+     if (c.status !== 'draft') throw new HttpError(409, 'only a draft catalog can be edited');
+-    if (e.min_students > e.max_students) throw new HttpError(400, 'minStudents exceeds maxStudents');
++    this.validator.validate(e);
+     return this.repo.insertElective({ ...e, catalog_id: catalogId });
+   }
+ 
+diff --git a/services/catalog-service/src/ElectiveValidator.ts b/services/catalog-service/src/ElectiveValidator.ts
+new file mode 100644
+index 0000000..d043bd5
+--- /dev/null
++++ b/services/catalog-service/src/ElectiveValidator.ts
+@@ -0,0 +1,13 @@
++import { HttpError } from '@mcs/platform';
++
++export interface ElectiveDraft { title: string; ects_credits: number; semester: number; min_students: number; max_students: number }
++
++/** Перевірка даних вибіркової дисципліни перед додаванням до каталогу (FR-02). */
++export class ElectiveValidator {
++  validate(e: ElectiveDraft): void {
++    if (!e.title.trim()) throw new HttpError(400, 'title is required');
++    if (!(e.ects_credits > 0)) throw new HttpError(400, 'ECTS credits must be positive');
++    if (e.semester < 1 || e.semester > 8) throw new HttpError(400, 'semester must be 1-8');
++    if (e.min_students > e.max_students) throw new HttpError(400, 'minStudents exceeds maxStudents');
++  }
++}

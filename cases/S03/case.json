@@ -1,0 +1,64 @@
+{
+  "id": "S03",
+  "changed": "model",
+  "update": "code",
+  "level": "Compound",
+  "type": "складена зміна",
+  "title": "Підпис ІНП через «Дія.Підпис» (зовнішня система, компонент, залежності, атрибут)",
+  "expected": [
+    {
+      "category": "external",
+      "key": "diia",
+      "code": null,
+      "model": "diia"
+    },
+    {
+      "category": "container-dependency",
+      "key": "plan-service -> diia [HTTPS]",
+      "code": null,
+      "model": {
+        "from": "plan-service",
+        "to": "diia",
+        "technology": "HTTPS"
+      }
+    },
+    {
+      "category": "component",
+      "key": "plan-service/SignatureClient",
+      "code": null,
+      "model": {
+        "container": "plan-service",
+        "name": "SignatureClient"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "plan-service/PlanService -> plan-service/SignatureClient []",
+      "code": null,
+      "model": {
+        "from": "plan-service/PlanService",
+        "to": "plan-service/SignatureClient",
+        "technology": ""
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "plan-service/SignatureClient -> diia [HTTPS]",
+      "code": null,
+      "model": {
+        "from": "plan-service/SignatureClient",
+        "to": "diia",
+        "technology": "HTTPS"
+      }
+    },
+    {
+      "category": "attribute",
+      "key": "IndividualStudyPlan.signatureId",
+      "code": null,
+      "model": {
+        "name": "signatureId",
+        "type": "string [0..1]"
+      }
+    }
+  ]
+}

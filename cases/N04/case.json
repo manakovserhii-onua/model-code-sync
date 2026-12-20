@@ -1,0 +1,9 @@
+{
+  "id": "N04",
+  "changed": "model",
+  "update": "code",
+  "level": "Neutral",
+  "type": "нейтральна зміна",
+  "title": "Нові описи елементів у workspace.dsl",
+  "expected": []
+}

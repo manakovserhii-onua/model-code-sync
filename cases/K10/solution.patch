@@ -1,0 +1,53 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..8d6db23 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -6,8 +6,8 @@ CREATE TABLE student (id int PRIMARY KEY REFERENCES app_user, program_id int NOT
+ CREATE TABLE teacher (id int PRIMARY KEY REFERENCES app_user, position text NOT NULL);
+ CREATE TABLE discipline_catalog (id serial PRIMARY KEY, program_id int NOT NULL REFERENCES educational_program,
+   academic_year text NOT NULL, status text NOT NULL DEFAULT 'draft');
+-CREATE TABLE selection_period (catalog_id int PRIMARY KEY REFERENCES discipline_catalog ON DELETE CASCADE,
+-  start_date timestamptz NOT NULL, end_date timestamptz NOT NULL);
++CREATE TABLE selection_period (catalog_id int REFERENCES discipline_catalog ON DELETE CASCADE,
++  kind text NOT NULL DEFAULT 'main', start_date timestamptz NOT NULL, end_date timestamptz NOT NULL, PRIMARY KEY (catalog_id, kind));
+ CREATE TABLE mandatory_discipline (id serial PRIMARY KEY, program_id int NOT NULL REFERENCES educational_program, year int NOT NULL,
+   title text NOT NULL, ects_credits numeric(3,1) NOT NULL, semester int NOT NULL);
+ CREATE TABLE elective_discipline (id int PRIMARY KEY DEFAULT nextval('mandatory_discipline_id_seq'),
+diff --git a/packages/domain/src/DisciplineCatalog.ts b/packages/domain/src/DisciplineCatalog.ts
+index 77992fd..83ca04d 100644
+--- a/packages/domain/src/DisciplineCatalog.ts
++++ b/packages/domain/src/DisciplineCatalog.ts
+@@ -13,5 +13,5 @@ export class DisciplineCatalog {
+   /** @composition @inverse 1 */
+   electives!: ElectiveDiscipline[];
+   /** @inverse 1 */
+-  selectionPeriod!: SelectionPeriod;
++  selectionPeriods!: SelectionPeriod[];
+ }
+diff --git a/services/catalog-service/src/CatalogRepository.ts b/services/catalog-service/src/CatalogRepository.ts
+index a55bafc..ea54db7 100644
+--- a/services/catalog-service/src/CatalogRepository.ts
++++ b/services/catalog-service/src/CatalogRepository.ts
+@@ -47,19 +47,19 @@ export class CatalogRepository {
+   async upsertPeriod(p: PeriodRow): Promise<void> {
+     await this.db.query(
+       `INSERT INTO selection_period (catalog_id, start_date, end_date) VALUES ($1, $2, $3)
+-       ON CONFLICT (catalog_id) DO UPDATE SET start_date = $2, end_date = $3`,
++       ON CONFLICT (catalog_id, kind) DO UPDATE SET start_date = $2, end_date = $3`,
+       [p.catalog_id, p.start_date, p.end_date]);
+   }
+ 
+   async period(catalogId: number): Promise<PeriodRow | undefined> {
+-    return (await this.db.query<PeriodRow>('SELECT * FROM selection_period WHERE catalog_id = $1', [catalogId]))[0];
++    return (await this.db.query<PeriodRow>(`SELECT * FROM selection_period WHERE catalog_id = $1 AND kind = 'main'`, [catalogId]))[0];
+   }
+ 
+   activePeriods(now: string): Promise<{ program_id: number; academic_year: string; end_date: string }[]> {
+     return this.db.query(
+       `SELECT c.program_id, c.academic_year, p.end_date FROM selection_period p
+          JOIN discipline_catalog c ON c.id = p.catalog_id
+-       WHERE c.status = 'published' AND p.start_date <= $1 AND p.end_date >= $1`, [now]);
++       WHERE c.status = 'published' AND p.kind = 'main' AND p.start_date <= $1 AND p.end_date >= $1`, [now]);
+   }
+ 
+   async setCreditNorm(programId: number, creditNorm: number): Promise<void> {

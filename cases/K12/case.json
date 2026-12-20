@@ -1,0 +1,28 @@
+{
+  "id": "K12",
+  "changed": "model",
+  "update": "code",
+  "level": "Class",
+  "type": "змінено вид зв'язку",
+  "title": "Композиція DisciplineCatalog – ElectiveDiscipline → асоціація",
+  "expected": [
+    {
+      "category": "association",
+      "key": "DisciplineCatalog -- ElectiveDiscipline",
+      "code": {
+        "a": "DisciplineCatalog",
+        "multA": "1",
+        "b": "ElectiveDiscipline",
+        "multB": "*",
+        "kind": "composition:DisciplineCatalog"
+      },
+      "model": {
+        "a": "DisciplineCatalog",
+        "multA": "1",
+        "b": "ElectiveDiscipline",
+        "multB": "*",
+        "kind": "association"
+      }
+    }
+  ]
+}

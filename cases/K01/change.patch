@@ -1,0 +1,55 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..a9e4ec3 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -2,7 +2,7 @@
+ CREATE TABLE app_user (id int PRIMARY KEY, login text UNIQUE NOT NULL, full_name text NOT NULL, role text NOT NULL, email text NOT NULL);
+ CREATE TABLE educational_program (id serial PRIMARY KEY, title text NOT NULL, credit_norm numeric(4,1) NOT NULL);
+ CREATE TABLE student (id int PRIMARY KEY REFERENCES app_user, program_id int NOT NULL REFERENCES educational_program,
+-  year int NOT NULL, average_grade numeric(5,2) NOT NULL);
++  year int NOT NULL, average_grade numeric(5,2) NOT NULL, study_form text NOT NULL DEFAULT 'full-time');
+ CREATE TABLE teacher (id int PRIMARY KEY REFERENCES app_user, position text NOT NULL);
+ CREATE TABLE discipline_catalog (id serial PRIMARY KEY, program_id int NOT NULL REFERENCES educational_program,
+   academic_year text NOT NULL, status text NOT NULL DEFAULT 'draft');
+diff --git a/packages/domain/src/Student.ts b/packages/domain/src/Student.ts
+index 1d12955..2c310bb 100644
+--- a/packages/domain/src/Student.ts
++++ b/packages/domain/src/Student.ts
+@@ -4,10 +4,13 @@ import type { Enrollment } from './Enrollment.ts';
+ import type { IndividualStudyPlan } from './IndividualStudyPlan.ts';
+ import type { Notification } from './Notification.ts';
+ 
++export type StudyForm = 'full-time' | 'part-time';
++
+ /** Студент; дані надходять із бази контингенту (FR-19). */
+ export class Student extends User {
+   year!: number;
+   averageGrade!: number;
++  studyForm!: StudyForm;
+   /** @inverse * */
+   program!: EducationalProgram;
+   enrollments!: Enrollment[];
+diff --git a/services/integration-service/src/IntegrationRepository.ts b/services/integration-service/src/IntegrationRepository.ts
+index 8f98f12..fe4aa71 100644
+--- a/services/integration-service/src/IntegrationRepository.ts
++++ b/services/integration-service/src/IntegrationRepository.ts
+@@ -1,6 +1,6 @@
+ import type { Db } from '@mcs/platform';
+ 
+-export interface ContingentStudent { id: number; login: string; fullName: string; email: string; programId: number; year: number; averageGrade: number }
++export interface ContingentStudent { id: number; login: string; fullName: string; email: string; programId: number; year: number; averageGrade: number; studyForm: 'full-time' | 'part-time' }
+ 
+ export class IntegrationRepository {
+   private db: Db;
+@@ -11,8 +11,9 @@ export class IntegrationRepository {
+       `INSERT INTO app_user (id, login, full_name, role, email) VALUES ($1, $2, $3, 'student', $4)
+        ON CONFLICT (id) DO UPDATE SET login = $2, full_name = $3, email = $4`, [s.id, s.login, s.fullName, s.email]);
+     await this.db.query(
+-      `INSERT INTO student (id, program_id, year, average_grade) VALUES ($1, $2, $3, $4)
+-       ON CONFLICT (id) DO UPDATE SET program_id = $2, year = $3, average_grade = $4`, [s.id, s.programId, s.year, s.averageGrade]);
++      `INSERT INTO student (id, program_id, year, average_grade, study_form) VALUES ($1, $2, $3, $4, $5)
++       ON CONFLICT (id) DO UPDATE SET program_id = $2, year = $3, average_grade = $4, study_form = $5`,
++      [s.id, s.programId, s.year, s.averageGrade, s.studyForm]);
+   }
+ 
+   acceptedEnrollments(academicYear: string): Promise<{ student_login: string; elective_title: string; semester: number; group_number: string | null }[]> {

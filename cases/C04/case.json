@@ -1,0 +1,68 @@
+{
+  "id": "C04",
+  "changed": "model",
+  "update": "code",
+  "level": "Component",
+  "type": "компонент перенесено в інший контейнер",
+  "title": "RoleRegistry перенесено з gateway до catalog-service",
+  "expected": [
+    {
+      "category": "component",
+      "key": "gateway/RoleRegistry",
+      "code": {
+        "container": "gateway",
+        "name": "RoleRegistry"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "catalog-service/RoleRegistry",
+      "code": null,
+      "model": {
+        "container": "catalog-service",
+        "name": "RoleRegistry"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "gateway/RoleRegistry -> db [SQL]",
+      "code": {
+        "from": "gateway/RoleRegistry",
+        "to": "db",
+        "technology": "SQL"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "catalog-service/CatalogController -> catalog-service/RoleRegistry []",
+      "code": null,
+      "model": {
+        "from": "catalog-service/CatalogController",
+        "to": "catalog-service/RoleRegistry",
+        "technology": ""
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "catalog-service/RoleRegistry -> db [SQL]",
+      "code": null,
+      "model": {
+        "from": "catalog-service/RoleRegistry",
+        "to": "db",
+        "technology": "SQL"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "gateway/AuthMiddleware -> catalog-service [HTTP/JSON]",
+      "code": null,
+      "model": {
+        "from": "gateway/AuthMiddleware",
+        "to": "catalog-service",
+        "technology": "HTTP/JSON"
+      }
+    }
+  ]
+}

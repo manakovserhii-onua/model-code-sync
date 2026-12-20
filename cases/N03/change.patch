@@ -1,0 +1,18 @@
+diff --git a/services/selection-service/src/SelectionRepository.ts b/services/selection-service/src/SelectionRepository.ts
+index 79fde8c..2983c77 100644
+--- a/services/selection-service/src/SelectionRepository.ts
++++ b/services/selection-service/src/SelectionRepository.ts
+@@ -46,8 +46,11 @@ export class SelectionRepository {
+ 
+   studentsWithoutChoice(programId: number, year: number): Promise<StudentRow[]> {
+     return this.db.query<StudentRow>(
+-      `SELECT s.id, s.program_id, s.year, s.average_grade, u.email FROM student s JOIN app_user u ON u.id = s.id
+-       WHERE s.program_id = $1 AND s.year = $2 AND NOT EXISTS (SELECT 1 FROM enrollment e WHERE e.student_id = s.id)`,
++      `SELECT s.id, s.program_id, s.year, s.average_grade, u.email
++         FROM student s
++         JOIN app_user u ON u.id = s.id
++         LEFT JOIN enrollment e ON e.student_id = s.id
++        WHERE s.program_id = $1 AND s.year = $2 AND e.id IS NULL`,
+       [programId, year]);
+   }
+ 

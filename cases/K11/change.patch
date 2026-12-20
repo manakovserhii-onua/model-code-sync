@@ -1,0 +1,10 @@
+diff --git a/model/domain.puml b/model/domain.puml
+index 1f2ea51..250cfc9 100644
+--- a/model/domain.puml
++++ b/model/domain.puml
+@@ -89,5 +89,4 @@ Student "1" -- "*" IndividualStudyPlan
+ IndividualStudyPlan "*" -- "*" Discipline
+ User "1" -- "*" AuditRecord
+ Student "1" -- "*" Notification
+-ElectiveDiscipline "*" -- "*" EducationalProgram
+ @enduml

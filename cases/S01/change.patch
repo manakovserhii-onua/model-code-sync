@@ -1,0 +1,133 @@
+diff --git a/db/schema.sql b/db/schema.sql
+index 2421862..1409cf3 100644
+--- a/db/schema.sql
++++ b/db/schema.sql
+@@ -18,7 +18,7 @@ CREATE TABLE elective_program (elective_id int REFERENCES elective_discipline ON
+   program_id int REFERENCES educational_program, PRIMARY KEY (elective_id, program_id));
+ CREATE TABLE study_group (id serial PRIMARY KEY, elective_id int NOT NULL REFERENCES elective_discipline ON DELETE CASCADE, number text NOT NULL);
+ CREATE TABLE enrollment (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, elective_id int NOT NULL REFERENCES elective_discipline,
+-  status text NOT NULL, enrolled_at timestamptz NOT NULL, group_id int REFERENCES study_group);
++  status text NOT NULL, enrolled_at timestamptz NOT NULL, group_id int REFERENCES study_group, waitlist_position int);
+ CREATE TABLE individual_study_plan (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, academic_year text NOT NULL,
+   status text NOT NULL, signed_at timestamptz, approved_at timestamptz);
+ CREATE TABLE plan_discipline (plan_id int REFERENCES individual_study_plan ON DELETE CASCADE, discipline_id int NOT NULL,
+diff --git a/packages/domain/src/Enrollment.ts b/packages/domain/src/Enrollment.ts
+index 6e11b3e..c37300c 100644
+--- a/packages/domain/src/Enrollment.ts
++++ b/packages/domain/src/Enrollment.ts
+@@ -9,6 +9,7 @@ export class Enrollment {
+   id!: number;
+   enrolledAt!: Date;
+   status!: EnrollmentStatus;
++  waitlistPosition!: number | null;
+   student!: Student;
+   discipline!: ElectiveDiscipline;
+   /** @inverse * */
+diff --git a/services/selection-service/src/SelectionService.ts b/services/selection-service/src/SelectionService.ts
+index ce7e56d..6db841b 100644
+--- a/services/selection-service/src/SelectionService.ts
++++ b/services/selection-service/src/SelectionService.ts
+@@ -4,6 +4,7 @@ import type { CatalogClient } from './CatalogClient.ts';
+ import type { NotificationClient } from './NotificationClient.ts';
+ import type { CreditNormChecker } from './CreditNormChecker.ts';
+ import type { ResultsCalculator } from './ResultsCalculator.ts';
++import type { WaitlistManager } from './WaitlistManager.ts';
+ 
+ /** Додає n робочих днів (без субот і неділь). */
+ export function addWorkingDays(from: Date, n: number): Date {
+@@ -25,11 +26,12 @@ export class SelectionService {
+   private notifications: NotificationClient;
+   private checker: CreditNormChecker;
+   private calculator: ResultsCalculator;
++  private waitlist: WaitlistManager;
+ 
+   constructor(repo: SelectionRepository, catalogs: CatalogClient, notifications: NotificationClient,
+-    checker: CreditNormChecker, calculator: ResultsCalculator) {
++    checker: CreditNormChecker, calculator: ResultsCalculator, waitlist: WaitlistManager) {
+     this.repo = repo; this.catalogs = catalogs; this.notifications = notifications;
+-    this.checker = checker; this.calculator = calculator;
++    this.checker = checker; this.calculator = calculator; this.waitlist = waitlist;
+   }
+ 
+   async available(studentId: number, academicYear: string) {
+@@ -68,6 +70,8 @@ export class SelectionService {
+     for (const id of res.accepted) await this.repo.setEnrollmentStatus(id, 'accepted');
+     for (const id of res.rejected) await this.repo.setEnrollmentStatus(id, 'rejected');
+     for (const id of res.confirmed) await this.repo.confirmElective(id);
++    const overflow = rows.filter((e) => res.rejected.includes(e.id) && res.confirmed.includes(e.elective_id)).map((e) => e.id);
++    await this.waitlist.enqueue(overflow);
+     const deadline = addWorkingDays(now, RESELECTION_WORKING_DAYS);
+     for (const id of res.cancelled) {
+       await this.repo.cancelElective(id);
+diff --git a/services/selection-service/src/WaitlistManager.ts b/services/selection-service/src/WaitlistManager.ts
+new file mode 100644
+index 0000000..51da373
+--- /dev/null
++++ b/services/selection-service/src/WaitlistManager.ts
+@@ -0,0 +1,27 @@
++import type { Db } from '@mcs/platform';
++
++/** Черга очікування: студенти, які не потрапили на переповнену дисципліну, отримують місце в черзі за середнім балом. */
++export class WaitlistManager {
++  private db: Db;
++  constructor(db: Db) { this.db = db; }
++
++  async enqueue(enrollmentIds: number[]): Promise<void> {
++    if (enrollmentIds.length === 0) return;
++    await this.db.query(
++      `UPDATE enrollment e SET waitlist_position = r.pos
++         FROM (SELECT x.id, row_number() OVER (PARTITION BY x.elective_id ORDER BY s.average_grade DESC, x.student_id) AS pos
++                 FROM enrollment x JOIN student s ON s.id = x.student_id WHERE x.id = ANY($1)) r
++       WHERE e.id = r.id`, [enrollmentIds]);
++  }
++
++  /** Звільнене місце отримує перший у черзі. */
++  async promote(electiveId: number): Promise<number | undefined> {
++    const next = (await this.db.query<{ id: number }>(
++      `SELECT id FROM enrollment WHERE elective_id = $1 AND waitlist_position IS NOT NULL ORDER BY waitlist_position LIMIT 1`, [electiveId]))[0];
++    if (!next) return undefined;
++    await this.db.query(`UPDATE enrollment SET status = 'accepted', waitlist_position = NULL WHERE id = $1`, [next.id]);
++    await this.db.query(
++      `UPDATE enrollment SET waitlist_position = waitlist_position - 1 WHERE elective_id = $1 AND waitlist_position IS NOT NULL`, [electiveId]);
++    return next.id;
++  }
++}
+diff --git a/services/selection-service/src/main.ts b/services/selection-service/src/main.ts
+index 75913ac..2ef5794 100644
+--- a/services/selection-service/src/main.ts
++++ b/services/selection-service/src/main.ts
+@@ -7,9 +7,11 @@ import { ResultsCalculator } from './ResultsCalculator.ts';
+ import { SelectionService } from './SelectionService.ts';
+ import { StatisticsService } from './StatisticsService.ts';
+ import { SelectionController } from './SelectionController.ts';
++import { WaitlistManager } from './WaitlistManager.ts';
+ 
+-const repo = new SelectionRepository(createPgDb(env('DATABASE_URL')));
++const db = createPgDb(env('DATABASE_URL'));
++const repo = new SelectionRepository(db);
+ const catalogs = new CatalogClient();
+-const selection = new SelectionService(repo, catalogs, new NotificationClient(), new CreditNormChecker(), new ResultsCalculator());
++const selection = new SelectionService(repo, catalogs, new NotificationClient(), new CreditNormChecker(), new ResultsCalculator(), new WaitlistManager(db));
+ const controller = new SelectionController(selection, new StatisticsService(repo, catalogs));
+ serve(controller.routes(), Number(env('PORT', '8082')));
+diff --git a/tests/selection.test.ts b/tests/selection.test.ts
+index 3e9425c..e2d73a8 100644
+--- a/tests/selection.test.ts
++++ b/tests/selection.test.ts
+@@ -6,6 +6,7 @@ import { SelectionService, addWorkingDays } from '../services/selection-service/
+ import { SelectionRepository } from '../services/selection-service/src/SelectionRepository.ts';
+ import type { CatalogClient, PublishedCatalog } from '../services/selection-service/src/CatalogClient.ts';
+ import type { NotificationClient } from '../services/selection-service/src/NotificationClient.ts';
++import { WaitlistManager } from '../services/selection-service/src/WaitlistManager.ts';
+ import { fakeDb } from './fakes.ts';
+ 
+ test('норма кредитів: сума має дорівнювати нормі (FR-08)', () => {
+@@ -47,7 +48,7 @@ const published: PublishedCatalog = {
+ function service(db = fakeDb([['FROM student s', [{ id: 5, program_id: 1, year: 3, average_grade: 90, email: 'x@u' }]]])) {
+   const catalogs = { published: async () => published } as unknown as CatalogClient;
+   const notifications = { notifyCancellation: async () => {} } as unknown as NotificationClient;
+-  return { db, s: new SelectionService(new SelectionRepository(db), catalogs, notifications, new CreditNormChecker(), new ResultsCalculator()) };
++  return { db, s: new SelectionService(new SelectionRepository(db), catalogs, notifications, new CreditNormChecker(), new ResultsCalculator(), new WaitlistManager(db)) };
+ }
+ 
+ test('доступні лише дисципліни курсу студента (FR-06)', async () => {

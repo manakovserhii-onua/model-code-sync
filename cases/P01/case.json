@@ -1,0 +1,48 @@
+{
+  "id": "P01",
+  "changed": "code",
+  "update": "model",
+  "level": "Component",
+  "type": "компонент перейменовано",
+  "title": "CreditNormChecker → CreditLimitValidator",
+  "expected": [
+    {
+      "category": "component",
+      "key": "selection-service/CreditLimitValidator",
+      "code": {
+        "container": "selection-service",
+        "name": "CreditLimitValidator"
+      },
+      "model": null
+    },
+    {
+      "category": "component",
+      "key": "selection-service/CreditNormChecker",
+      "code": null,
+      "model": {
+        "container": "selection-service",
+        "name": "CreditNormChecker"
+      }
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/SelectionService -> selection-service/CreditLimitValidator []",
+      "code": {
+        "from": "selection-service/SelectionService",
+        "to": "selection-service/CreditLimitValidator",
+        "technology": ""
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "selection-service/SelectionService -> selection-service/CreditNormChecker []",
+      "code": null,
+      "model": {
+        "from": "selection-service/SelectionService",
+        "to": "selection-service/CreditNormChecker",
+        "technology": ""
+      }
+    }
+  ]
+}

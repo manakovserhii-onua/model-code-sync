@@ -1,0 +1,22 @@
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..0512355 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -42,7 +42,7 @@ workspace "Електронний деканат" "Підсистема вибо
+                 selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+                 selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків" "TypeScript"
+                 statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"
+-                creditNormChecker = component "CreditNormChecker" "Перевірка норми кредитів" "TypeScript"
++                creditLimitValidator = component "CreditLimitValidator" "Перевірка норми кредитів" "TypeScript"
+                 resultsCalculator = component "ResultsCalculator" "Скасування за мінімумом, відбір за середнім балом" "TypeScript"
+                 selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"
+                 catalogClient = component "CatalogClient" "Читання опублікованих каталогів" "TypeScript"
+@@ -105,7 +105,7 @@ workspace "Електронний деканат" "Підсистема вибо
+         selectionLogic -> selectionRepository "Викликає"
+         selectionLogic -> catalogClient "Викликає"
+         selectionLogic -> notificationClient "Викликає"
+-        selectionLogic -> creditNormChecker "Викликає"
++        selectionLogic -> creditLimitValidator "Викликає"
+         selectionLogic -> resultsCalculator "Викликає"
+         statisticsService -> selectionRepository "Викликає"
+         statisticsService -> catalogClient "Викликає"

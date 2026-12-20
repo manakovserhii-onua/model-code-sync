@@ -1,0 +1,78 @@
+diff --git a/compose.yml b/compose.yml
+index c165f24..17f454d 100644
+--- a/compose.yml
++++ b/compose.yml
+@@ -77,5 +77,6 @@ services:
+       DATABASE_URL: postgres://dean:dean@db:5432/electives
+       EXT_CONTINGENT_URL: https://contingent.university.local/api/
+       EXT_SCHEDULE_URL: https://schedule.university.local/import/electives
++      EXT_LMS_URL: https://moodle.university.local/webservice/rest/
+     depends_on: [db]
+     labels: { c4.technology: "Node.js, TypeScript" }
+diff --git a/services/integration-service/src/IntegrationController.ts b/services/integration-service/src/IntegrationController.ts
+index b265b04..99dcf3a 100644
+--- a/services/integration-service/src/IntegrationController.ts
++++ b/services/integration-service/src/IntegrationController.ts
+@@ -1,6 +1,7 @@
+ import { Router, HttpError, type Request } from '@mcs/platform';
+ import type { ContingentImporter } from './ContingentImporter.ts';
+ import type { ScheduleExporter } from './ScheduleExporter.ts';
++import type { LmsExporter } from './LmsExporter.ts';
+ 
+ function staff(req: Request) {
+   if (!req.user || !['deanOffice', 'admin'].includes(req.user.role)) throw new HttpError(403, 'forbidden');
+@@ -9,12 +10,16 @@ function staff(req: Request) {
+ export class IntegrationController {
+   private importer: ContingentImporter;
+   private exporter: ScheduleExporter;
+-  constructor(importer: ContingentImporter, exporter: ScheduleExporter) { this.importer = importer; this.exporter = exporter; }
++  private lms: LmsExporter;
++  constructor(importer: ContingentImporter, exporter: ScheduleExporter, lms: LmsExporter) {
++    this.importer = importer; this.exporter = exporter; this.lms = lms;
++  }
+ 
+   routes(): Router {
+     return new Router()
+       .on('POST', '/integration/contingent/import', (r) => { staff(r); return this.importer.run(); })
+       .on('GET', '/integration/schedule/:year/csv', (r) => { staff(r); return this.exporter.toCsv(r.params.year); })
+-      .on('POST', '/integration/schedule/:year/push', (r) => { staff(r); return this.exporter.push(r.params.year); });
++      .on('POST', '/integration/schedule/:year/push', (r) => { staff(r); return this.exporter.push(r.params.year); })
++      .on('POST', '/integration/lms/:year/push', (r) => { staff(r); return this.lms.push(r.params.year); });
+   }
+ }
+diff --git a/services/integration-service/src/LmsExporter.ts b/services/integration-service/src/LmsExporter.ts
+new file mode 100644
+index 0000000..75793b5
+--- /dev/null
++++ b/services/integration-service/src/LmsExporter.ts
+@@ -0,0 +1,16 @@
++import { callJson, env } from '@mcs/platform';
++import type { IntegrationRepository } from './IntegrationRepository.ts';
++
++/** Запис студентів на курси LMS Moodle за результатами вибору. */
++export class LmsExporter {
++  private baseUrl = env('EXT_LMS_URL', 'https://moodle.university.local/webservice/rest/');
++  private repo: IntegrationRepository;
++  constructor(repo: IntegrationRepository) { this.repo = repo; }
++
++  async push(academicYear: string): Promise<number> {
++    const rows = await this.repo.acceptedEnrollments(academicYear);
++    const enrolments = rows.map((r) => ({ username: r.student_login, course: r.elective_title, group: r.group_number }));
++    await callJson(this.baseUrl, 'server.php?wsfunction=enrol_manual_enrol_users', { method: 'POST', body: { enrolments } });
++    return enrolments.length;
++  }
++}
+diff --git a/services/integration-service/src/main.ts b/services/integration-service/src/main.ts
+index 9d45c94..0b77738 100644
+--- a/services/integration-service/src/main.ts
++++ b/services/integration-service/src/main.ts
+@@ -3,7 +3,8 @@ import { IntegrationRepository } from './IntegrationRepository.ts';
+ import { ContingentImporter } from './ContingentImporter.ts';
+ import { ScheduleExporter } from './ScheduleExporter.ts';
+ import { IntegrationController } from './IntegrationController.ts';
++import { LmsExporter } from './LmsExporter.ts';
+ 
+ const repo = new IntegrationRepository(createPgDb(env('DATABASE_URL')));
+-const controller = new IntegrationController(new ContingentImporter(repo), new ScheduleExporter(repo));
++const controller = new IntegrationController(new ContingentImporter(repo), new ScheduleExporter(repo), new LmsExporter(repo));
+ serve(controller.routes(), Number(env('PORT', '8085')));

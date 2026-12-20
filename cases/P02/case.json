@@ -1,0 +1,29 @@
+{
+  "id": "P02",
+  "changed": "code",
+  "update": "model",
+  "level": "Component",
+  "type": "компонент додано",
+  "title": "ElectiveValidator у catalog-service",
+  "expected": [
+    {
+      "category": "component",
+      "key": "catalog-service/ElectiveValidator",
+      "code": {
+        "container": "catalog-service",
+        "name": "ElectiveValidator"
+      },
+      "model": null
+    },
+    {
+      "category": "component-dependency",
+      "key": "catalog-service/CatalogService -> catalog-service/ElectiveValidator []",
+      "code": {
+        "from": "catalog-service/CatalogService",
+        "to": "catalog-service/ElectiveValidator",
+        "technology": ""
+      },
+      "model": null
+    }
+  ]
+}

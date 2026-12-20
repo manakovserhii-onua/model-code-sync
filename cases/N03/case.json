@@ -1,0 +1,9 @@
+{
+  "id": "N03",
+  "changed": "code",
+  "update": "model",
+  "level": "Neutral",
+  "type": "нейтральна зміна",
+  "title": "Інший текст SQL-запиту в SelectionRepository",
+  "expected": []
+}

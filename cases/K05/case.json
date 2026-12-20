@@ -1,0 +1,22 @@
+{
+  "id": "K05",
+  "changed": "code",
+  "update": "model",
+  "level": "Class",
+  "type": "асоціацію додано",
+  "title": "Notification * – 0..1 ElectiveDiscipline",
+  "expected": [
+    {
+      "category": "association",
+      "key": "ElectiveDiscipline -- Notification",
+      "code": {
+        "a": "ElectiveDiscipline",
+        "multA": "0..1",
+        "b": "Notification",
+        "multB": "*",
+        "kind": "association"
+      },
+      "model": null
+    }
+  ]
+}

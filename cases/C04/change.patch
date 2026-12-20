@@ -1,0 +1,40 @@
+diff --git a/model/workspace.dsl b/model/workspace.dsl
+index 553a224..27e50f4 100644
+--- a/model/workspace.dsl
++++ b/model/workspace.dsl
+@@ -27,16 +27,16 @@ workspace "Електронний деканат" "Підсистема вибо
+             edge = container "edge" "Віддача статичних ресурсів оболонки й мікрофронтендів" "Node.js" {
+                 staticServer = component "StaticServer" "Статичні ресурси /static/<застосунок>/..." "TypeScript"
+             }
+-            gateway = container "gateway" "API-шлюз: автентифікація, маршрутизація, журнал змін, ролі" "Node.js, TypeScript" {
++            gateway = container "gateway" "API-шлюз: автентифікація, маршрутизація, журнал змін" "Node.js, TypeScript" {
+                 authMiddleware = component "AuthMiddleware" "Перевірка токена корпоративного облікового запису" "TypeScript"
+                 apiRouter = component "ApiRouter" "Маршрутизація запитів API до сервісів" "TypeScript"
+                 auditLogger = component "AuditLogger" "Журнал змін вибору й рішень деканату" "TypeScript"
+-                roleRegistry = component "RoleRegistry" "Ролі користувачів" "TypeScript"
+             }
+-            catalogService = container "catalog-service" "Каталог дисциплін, період вибору, норми кредитів" "Node.js, TypeScript" {
++            catalogService = container "catalog-service" "Каталог дисциплін, період вибору, норми кредитів, ролі користувачів" "Node.js, TypeScript" {
+                 catalogController = component "CatalogController" "HTTP-маршрути каталогу" "TypeScript"
+                 catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"
+                 catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"
++                roleRegistry = component "RoleRegistry" "Ролі користувачів" "TypeScript"
+             }
+             selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
+                 selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+@@ -89,6 +89,7 @@ workspace "Електронний деканат" "Підсистема вибо
+ 
+         # Компоненти (залежності між контейнерами виводяться з них)
+         authMiddleware -> idp "Перевіряє токен" "HTTPS"
++        authMiddleware -> catalogService "Отримує роль користувача" "HTTP/JSON"
+         apiRouter -> catalogService "Передає запити" "HTTP/JSON"
+         apiRouter -> selectionService "Передає запити" "HTTP/JSON"
+         apiRouter -> planService "Передає запити" "HTTP/JSON"
+@@ -98,6 +99,7 @@ workspace "Електронний деканат" "Підсистема вибо
+ 
+         catalogController -> catalogLogic "Викликає"
+         catalogLogic -> catalogRepository "Викликає"
++        catalogController -> roleRegistry "Викликає"
+         catalogRepository -> db "Читає й пише" "SQL"
+ 
+         selectionController -> selectionLogic "Викликає"

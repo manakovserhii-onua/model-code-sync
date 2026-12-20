@@ -20,7 +20,10 @@
     "facts:code": "node tools/extract-code-facts.ts",
     "facts:model": "node tools/extract-model-facts.ts",
     "diff": "node tools/diff-facts.ts",
-    "check": "npm run typecheck && npm test && node tools/diff-facts.ts --expect-empty"
+    "check": "npm run typecheck && npm test && node tools/diff-facts.ts --expect-empty",
+    "runs": "node tools/build-runs.ts .",
+    "score": "node tools/score.ts .",
+    "selftest": "node tools/oracle-responses.ts . && node tools/score.ts . --only _oracle"
   },
   "dependencies": {
     "pg": "^8.13.0"

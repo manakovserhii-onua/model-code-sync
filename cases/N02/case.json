@@ -1,0 +1,9 @@
+{
+  "id": "N02",
+  "changed": "code",
+  "update": "model",
+  "level": "Neutral",
+  "type": "нейтральна зміна",
+  "title": "Коментарі й форматування CatalogService",
+  "expected": []
+}
