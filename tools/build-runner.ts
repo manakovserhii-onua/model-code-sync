@@ -1,0 +1,123 @@
+/**
+ * Сторінка-виконавець прогонів для співавтора: runs/runner_<Модель>.html (працює офлайн, подвійним клацанням).
+ * Показує прогони в заданому порядку, копіює текст завдання в буфер, приймає відповідь моделі,
+ * сама фіксує час, модель і ознаку «продовжуй», перевіряє, що скопійовано всю відповідь, і зберігає все в браузері;
+ * кнопка «Завантажити результати» дає один файл N5_відповіді_<Модель>.json (див. tools/import-bundle.ts).
+ * Використання: node tools/build-runner.ts [корінь]  (після build-runs)
+ */
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { isMain } from './facts.ts';
+
+export const MODELS: Record<string, string> = { ChatGPT: 'ChatGPT-6', Claude: 'Claude Sonnet 5.5', Gemini: 'Gemini Helium' };
+
+const PAGE = String.raw`<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><title>N5 – прогони __MODEL__</title>
+<style>
+ body{font:15px/1.45 system-ui,Segoe UI,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;color:#1b1b1b}
+ h1{font-size:20px;margin:0 0 4px} .muted{color:#666} .box{border:1px solid #ccc;border-radius:8px;padding:14px 16px;margin:14px 0}
+ button{font:inherit;padding:7px 14px;border-radius:6px;border:1px solid #888;background:#f4f4f4;cursor:pointer} button.primary{background:#1f5fbf;color:#fff;border-color:#1f5fbf}
+ button:disabled{opacity:.5;cursor:default} textarea{width:100%;height:220px;font:13px/1.35 Consolas,monospace;box-sizing:border-box}
+ .ok{color:#1a7f37} .warn{color:#b3261e;font-weight:600} .big{font-size:18px;font-weight:600} progress{width:100%;height:14px}
+ table{border-collapse:collapse;width:100%;font-size:13px} td,th{border:1px solid #ddd;padding:3px 6px;text-align:left} th{background:#fff}
+ input[type=text]{font:inherit;padding:4px 6px;width:260px}
+</style></head><body>
+<h1>Стаття N5 – прогони моделі __VERSION__</h1>
+<div class="muted">Усе зберігається в цьому браузері автоматично. Відкривайте сторінку в тому самому браузері; не очищайте його дані до надсилання результатів.</div>
+<div class="box">Модель, яку показує інтерфейс чату: <input type="text" id="model"> <span class="muted">(змініть, якщо назва в інтерфейсі інша)</span>
+<div style="margin-top:8px"><progress id="prog" max="1" value="0"></progress> <span id="progText"></span></div></div>
+<div class="box" id="runBox">
+ <div class="big" id="title"></div>
+ <ol>
+  <li>Відкрийте <b>новий чат</b> у __MODEL__.</li>
+  <li><button class="primary" id="copy">Скопіювати завдання</button> <span id="copyMsg"></span> – і вставте його в чат (Ctrl+V), надішліть без доповнень.
+   <div class="muted">Якщо чат не приймає такий довгий текст: <button id="dl">Завантажити завдання як файл</button>, прикріпіть файл до повідомлення, напишіть «Виконай завдання з прикріпленого файлу.» і зазначте це в примітці.</div></li>
+  <li>Якщо відповідь обірвалася – напишіть у чаті «продовжуй» і позначте: <label><input type="checkbox" id="cont"> писав(ла) «продовжуй»</label></li>
+  <li>Скопіюйте <b>всю</b> відповідь кнопкою копіювання під відповіддю (не «Copy code» у блоці коду) і вставте сюди. Якщо частин кілька – вставте всі по черзі.</li>
+ </ol>
+ <textarea id="answer" placeholder="Вставте сюди всю відповідь моделі (Ctrl+V)"></textarea>
+ <div id="check" style="margin:6px 0"></div>
+ Примітка (необов'язково): <input type="text" id="note" style="width:60%" placeholder="наприклад: помилка мережі, вкладення замість тексту">
+ <div style="margin-top:10px"><button class="primary" id="save">Зберегти й перейти до наступного</button> <button id="skipBack">← Попередній</button></div>
+</div>
+<div class="box" id="doneBox" style="display:none"><div class="big ok">Усі прогони виконано.</div>Натисніть «Завантажити результати» і надішліть файл Манакову С. Ю.</div>
+<div class="box"><button class="primary" id="export">Завантажити результати</button> <span class="muted">– один файл; можна завантажувати й проміжно (наприклад, після кожної сесії) як резервну копію.</span></div>
+<details class="box"><summary>Виконані прогони</summary><table id="log"><thead><tr><th>№</th><th>Випадок</th><th>Підхід</th><th>Збережено</th><th>Модель</th><th>«продовжуй»</th><th>Примітка</th></tr></thead><tbody></tbody></table></details>
+<script type="application/json" id="data">__DATA__</script>
+<script>
+const D = JSON.parse(document.getElementById('data').textContent);
+const KEY = 'n5-runs-' + D.model;
+const S = JSON.parse(localStorage.getItem(KEY) || '{"answers":{},"model":""}');
+const $ = (id) => document.getElementById(id);
+$('model').value = S.model || D.version;
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+$('model').oninput = () => { S.model = $('model').value; save(); };
+let cur = D.order.findIndex((r) => !S.answers[r.key]); if (cur < 0) cur = D.order.length;
+function check(t) {
+  if (!t.trim()) return ['', null];
+  const hasChanges = /ЗМІНИ/.test(t), hasFiles = /=== *FILE/.test(t), none = /немає/i.test(t);
+  if (hasChanges && (hasFiles || none)) return ['<span class="ok">✓ Схоже, скопійовано всю відповідь.</span>', true];
+  if (!hasChanges && /^\s*(\/\*|@startuml|import |export |workspace|name:|CREATE )/.test(t)) return ['<span class="warn">Схоже, скопійовано лише блок коду. Скопіюйте всю відповідь кнопкою під відповіддю.</span>', false];
+  return ['<span class="warn">Не знайдено рядків «ЗМІНИ» і «=== FILE». Перевірте, що скопійовано всю відповідь (можна зберегти й так).</span>', true];
+}
+function render() {
+  const n = D.order.length, done = Object.keys(S.answers).length;
+  $('prog').max = n; $('prog').value = done; $('progText').textContent = 'виконано ' + done + ' з ' + n;
+  $('runBox').style.display = cur < n ? '' : 'none'; $('doneBox').style.display = done === n ? '' : 'none';
+  if (cur < n) {
+    const r = D.order[cur], a = S.answers[r.key];
+    $('title').textContent = 'Прогін ' + (cur + 1) + ' з ' + n + ': випадок ' + r.case + ', підхід ' + (r.approach === 'baseline' ? 'baseline (базовий)' : 'pipeline (конвеєр)');
+    $('answer').value = a ? a.text : ''; $('cont').checked = a ? a.continued : false; $('note').value = a ? a.note : '';
+    $('copyMsg').textContent = ''; $('check').innerHTML = check($('answer').value)[0]; $('skipBack').disabled = cur === 0;
+  }
+  const tb = document.querySelector('#log tbody'); tb.innerHTML = '';
+  D.order.forEach((r, i) => { const a = S.answers[r.key]; if (!a) return;
+    const tr = document.createElement('tr');
+    [i + 1, r.case, r.approach, a.savedAt.replace('T', ' ').slice(0, 16), a.model, a.continued ? 'так' : '', a.note].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+    tr.onclick = () => { cur = i; render(); scrollTo(0, 0); }; tb.append(tr); });
+}
+$('answer').oninput = () => { $('check').innerHTML = check($('answer').value)[0]; };
+$('copy').onclick = async () => {
+  const text = D.prompts[D.order[cur].key];
+  try { await navigator.clipboard.writeText(text); }
+  catch { const ta = document.createElement('textarea'); ta.value = text; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+  $('copyMsg').innerHTML = '<span class="ok">✓ скопійовано (' + Math.round(text.length / 1000) + ' тис. символів)</span>';
+};
+$('dl').onclick = () => {
+  const r = D.order[cur];
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([D.prompts[r.key]], { type: 'text/plain;charset=utf-8' }));
+  a.download = r.key + '.txt'; a.click();
+};
+$('save').onclick = () => {
+  const t = $('answer').value;
+  if (!t.trim()) { alert('Вставте відповідь моделі.'); return; }
+  if (check(t)[1] === false && !confirm('Схоже, скопійовано лише блок коду, а не всю відповідь. Зберегти все одно?')) return;
+  const r = D.order[cur];
+  S.answers[r.key] = { case: r.case, approach: r.approach, n: cur + 1, text: t, continued: $('cont').checked, note: $('note').value,
+    model: $('model').value, savedAt: new Date().toISOString() };
+  S.model = $('model').value; save();
+  cur = D.order.findIndex((x) => !S.answers[x.key]); if (cur < 0) cur = D.order.length;
+  render(); scrollTo(0, 0);
+};
+$('skipBack').onclick = () => { if (cur > 0) { cur--; render(); } };
+$('export').onclick = () => {
+  const out = { article: 'N5', model: D.model, version: D.version, exportedAt: new Date().toISOString(), runs: D.order.map((r) => S.answers[r.key]).filter(Boolean) };
+  const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'N5_відповіді_' + D.model + '.json'; a.click();
+};
+render();
+</script></body></html>`;
+
+export function buildRunner(root: string, model: string): string {
+  const order = readFileSync(join(root, 'runs', 'order', `${model}.csv`), 'utf8').replace(/^\uFEFF/, '').trim().split('\n').slice(1)
+    .map((l) => l.split(';')).map(([, c, a]) => ({ key: `${c}_${a}`, case: c, approach: a }));
+  const prompts: Record<string, string> = {};
+  for (const r of order) prompts[r.key] = readFileSync(join(root, 'runs', `${r.key}.txt`), 'utf8');
+  const data = JSON.stringify({ model, version: MODELS[model], order, prompts }).replace(/</g, '\\u003c');
+  return PAGE.replaceAll('__MODEL__', model).replaceAll('__VERSION__', MODELS[model]).replace('__DATA__', () => data);
+}
+
+if (isMain(import.meta.url)) {
+  const root = process.argv[2] ?? '.';
+  for (const m of Object.keys(MODELS)) writeFileSync(join(root, 'runs', `runner_${m}.html`), buildRunner(root, m));
+}
