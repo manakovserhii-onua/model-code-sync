@@ -1,0 +1,155 @@
+## ЗМІНИ
+- компонент RoleRegistry: перенесено з контейнера gateway до контейнера catalog-service
+- компонент AuthMiddleware: додано залежність від catalogService (HTTP/JSON через CATALOG_URL)
+- компонент CatalogController: додано залежність від RoleRegistry
+
+## ФАЙЛИ
+=== FILE: gateway/src/AuthMiddleware.ts ===
+import { callJson, env, HttpError } from '@mcs/platform';
+import type { IncomingHttpHeaders } from 'node:http';
+
+export interface Principal { id: number; login: string; role: string }
+
+/** Автентифікація за корпоративним обліковим записом університету (UC04, FR-05): перевірка токена в сервісі ідентифікації. */
+export class AuthMiddleware {
+  private idpUrl = env('EXT_IDP_URL', 'https://sso.university.local/');
+  private catalogUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+
+  async authenticate(headers: IncomingHttpHeaders): Promise<Principal> {
+    const auth = headers.authorization;
+    if (!auth?.startsWith('Bearer ')) throw new HttpError(401, 'missing bearer token');
+    const info = await callJson<{ active: boolean; sub: number; preferred_username: string }>(
+      this.idpUrl, 'oauth2/introspect', { method: 'POST', body: { token: auth.slice(7) } });
+    if (!info.active) throw new HttpError(401, 'token is not active');
+    const { role } = await callJson<{ role?: string }>(
+      this.catalogUrl, `admin/roles/${encodeURIComponent(info.preferred_username)}`);
+    if (!role) throw new HttpError(403, 'no role assigned');
+    return { id: info.sub, login: info.preferred_username, role };
+  }
+}
+=== END ===
+=== FILE: gateway/src/ApiRouter.ts ===
+import { env } from '@mcs/platform';
+
+/** Таблиця маршрутизації: префікс шляху API → сервіс. */
+export class ApiRouter {
+  private table: [prefix: string, baseUrl: string][] = [
+    ['/api/catalogs', env('CATALOG_URL', 'http://catalog-service:8081')],
+    ['/api/programs', env('CATALOG_URL', 'http://catalog-service:8081')],
+    ['/api/admin/roles', env('CATALOG_URL', 'http://catalog-service:8081')],
+    ['/api/selection', env('SELECTION_URL', 'http://selection-service:8082')],
+    ['/api/plans', env('PLAN_URL', 'http://plan-service:8083')],
+    ['/api/integration', env('INTEGRATION_URL', 'http://integration-service:8085')],
+  ];
+
+  resolve(path: string): URL | null {
+    for (const [prefix, base] of this.table) {
+      if (path === prefix || path.startsWith(prefix + '/')) return new URL(path.slice(4), base);
+    }
+    return null;
+  }
+
+  async forward(target: URL, method: string, body: string | undefined, user: { id: number; role: string }) {
+    const res = await fetch(target, {
+      method, body: method === 'GET' ? undefined : body,
+      headers: { 'content-type': 'application/json', 'x-user-id': String(user.id), 'x-user-role': user.role },
+    });
+    return { status: res.status, body: await res.text() };
+  }
+}
+=== END ===
+=== FILE: gateway/src/main.ts ===
+import { createServer } from 'node:http';
+import { createPgDb, env, send, HttpError } from '@mcs/platform';
+import { AuthMiddleware } from './AuthMiddleware.ts';
+import { ApiRouter } from './ApiRouter.ts';
+import { AuditLogger } from './AuditLogger.ts';
+
+const db = createPgDb(env('DATABASE_URL'));
+const auth = new AuthMiddleware();
+const router = new ApiRouter();
+const audit = new AuditLogger(db);
+
+createServer(async (req, res) => {
+  try {
+    const user = await auth.authenticate(req.headers);
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;
+    const path = new URL(req.url ?? '/', 'http://gateway').pathname;
+    const target = router.resolve(path + (req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''));
+    if (!target) throw new HttpError(404, 'unknown API route');
+    const r = await router.forward(target, req.method ?? 'GET', body, user);
+    if (AuditLogger.isChange(req.method ?? 'GET') && r.status < 400) await audit.record(user.id, req.method!, path);
+    res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8' }).end(r.body);
+  } catch (e) {
+    send(res, e instanceof HttpError ? e.status : 502, { error: (e as Error).message });
+  }
+}).listen(Number(env('PORT', '8080')));
+=== END ===
+=== DELETE: gateway/src/RoleRegistry.ts ===
+=== FILE: services/catalog-service/src/RoleRegistry.ts ===
+import { HttpError, type Db } from '@mcs/platform';
+import type { UserRole } from '@mcs/domain';
+
+const ROLES: UserRole[] = ['student', 'guarantor', 'academicOffice', 'deanOffice', 'dean', 'teacher', 'admin'];
+
+/** Керування ролями користувачів адміністратором (UC19, FR-22). */
+export class RoleRegistry {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async roleOf(login: string): Promise<string | undefined> {
+    return (await this.db.query<{ role: string }>('SELECT role FROM app_user WHERE login = $1', [login]))[0]?.role;
+  }
+
+  async assign(login: string, role: string): Promise<void> {
+    if (!ROLES.includes(role as UserRole)) throw new HttpError(400, `unknown role ${role}`);
+    await this.db.query('UPDATE app_user SET role = $2 WHERE login = $1', [login, role]);
+  }
+}
+=== END ===
+=== FILE: services/catalog-service/src/CatalogController.ts ===
+import { Router, HttpError, type Request } from '@mcs/platform';
+import type { CatalogService } from './CatalogService.ts';
+import type { RoleRegistry } from './RoleRegistry.ts';
+
+function role(req: Request, ...allowed: string[]) {
+  if (!req.user || !allowed.includes(req.user.role)) throw new HttpError(403, 'forbidden');
+}
+
+export class CatalogController {
+  private service: CatalogService;
+  private roles: RoleRegistry;
+  constructor(service: CatalogService, roles: RoleRegistry) { this.service = service; this.roles = roles; }
+
+  routes(): Router {
+    const s = this.service;
+    const rr = this.roles;
+    return new Router()
+      .on('POST', '/catalogs', (r) => { role(r, 'guarantor'); const b = r.body as { programId: number; academicYear: string }; return s.createCatalog(b.programId, b.academicYear); })
+      .on('POST', '/catalogs/:id/electives', (r) => { role(r, 'guarantor'); return s.addElective(Number(r.params.id), r.body as never); })
+      .on('POST', '/catalogs/:id/approve', (r) => { role(r, 'academicOffice'); return s.approve(Number(r.params.id)); })
+      .on('POST', '/catalogs/:id/publish', (r) => { role(r, 'guarantor', 'academicOffice'); return s.publish(Number(r.params.id)); })
+      .on('POST', '/catalogs/:id/copy-from/:from', (r) => { role(r, 'guarantor'); return s.archiveAndCopy(Number(r.params.from), Number(r.params.id)); })
+      .on('PUT', '/catalogs/:id/period', (r) => { role(r, 'deanOffice'); const b = r.body as { startDate: string; endDate: string }; return s.setPeriod(Number(r.params.id), b.startDate, b.endDate); })
+      .on('GET', '/programs/:programId/catalogs/:year/published', (r) => s.publishedCatalog(Number(r.params.programId), r.params.year))
+      .on('GET', '/periods/active', () => s.activePeriods())
+      .on('PUT', '/programs/:programId/credit-norm', (r) => { role(r, 'admin'); return s.setCreditNorm(Number(r.params.programId), (r.body as { creditNorm: number }).creditNorm); })
+      .on('GET', '/admin/roles/:login', (r) => rr.roleOf(r.params.login).then((found) => ({ role: found ?? null })))
+      .on('PUT', '/admin/roles/:login', (r) => { role(r, 'admin'); return rr.assign(r.params.login, (r.body as { role: string }).role).then(() => ({ ok: true })); });
+  }
+}
+=== END ===
+=== FILE: services/catalog-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { CatalogRepository } from './CatalogRepository.ts';
+import { CatalogService } from './CatalogService.ts';
+import { CatalogController } from './CatalogController.ts';
+import { RoleRegistry } from './RoleRegistry.ts';
+
+const db = createPgDb(env('DATABASE_URL'));
+const roles = new RoleRegistry(db);
+const controller = new CatalogController(new CatalogService(new CatalogRepository(db)), roles);
+serve(controller.routes(), Number(env('PORT', '8081')));
+=== END ===

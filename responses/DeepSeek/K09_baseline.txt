@@ -1,0 +1,16 @@
+## ЗМІНИ
+- клас, Discipline: атрибут `credits` у моделі (`domain.puml`) відповідає властивості `ectsCredits` у коді (`packages/domain/src/Discipline.ts`) — перейменувати властивість на `credits`
+
+## ФАЙЛИ
+=== FILE: packages/domain/src/Discipline.ts ===
+import type { IndividualStudyPlan } from './IndividualStudyPlan.ts';
+
+/** Навчальна дисципліна (абстрактна). */
+export abstract class Discipline {
+  id!: number;
+  title!: string;
+  credits!: number;
+  semester!: number;
+  plans!: IndividualStudyPlan[];
+}
+=== END ===
