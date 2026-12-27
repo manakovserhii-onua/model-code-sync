@@ -1,0 +1,206 @@
+## ЗМІНИ
+- компонент, ReminderScheduler (notification-service): зайва залежність від catalog-service через `env('CATALOG_URL')` / `GET /periods/active`, якої немає в моделі; активні періоди мають читатися через selection-service (разом із цим прибрано зайвий зв'язок контейнера notification-service → catalog-service)
+
+## ФАЙЛИ
+=== FILE: services/selection-service/src/CatalogClient.ts ===
+import { callJson, env } from '@mcs/platform';
+
+export interface PublishedElective {
+  id: number; title: string; ects_credits: number; semester: number; year: number; status: string;
+  min_students: number; max_students: number;
+}
+export interface PublishedCatalog {
+  catalog: { id: number; academic_year: string };
+  electives: PublishedElective[];
+  period?: { start_date: string; end_date: string };
+  creditNorm?: number;
+}
+export interface ActivePeriod {
+  program_id: number; academic_year: string; end_date: string;
+}
+
+/** Читає опубліковані каталоги з catalog-service. */
+export class CatalogClient {
+  private baseUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+
+  published(programId: number, academicYear: string): Promise<PublishedCatalog> {
+    return callJson(this.baseUrl, `/programs/${programId}/catalogs/${academicYear}/published`);
+  }
+
+  activePeriods(): Promise<ActivePeriod[]> {
+    return callJson<ActivePeriod[]>(this.baseUrl, '/periods/active');
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/SelectionService.ts ===
+import { HttpError } from '@mcs/platform';
+import type { SelectionRepository } from './SelectionRepository.ts';
+import type { CatalogClient } from './CatalogClient.ts';
+import type { NotificationClient } from './NotificationClient.ts';
+import type { CreditNormChecker } from './CreditNormChecker.ts';
+import type { ResultsCalculator } from './ResultsCalculator.ts';
+
+/** Додає n робочих днів (без субот і неділь). */
+export function addWorkingDays(from: Date, n: number): Date {
+  const d = new Date(from);
+  while (n > 0) {
+    d.setUTCDate(d.getUTCDate() + 1);
+    const wd = d.getUTCDay();
+    if (wd !== 0 && wd !== 6) n--;
+  }
+  return d;
+}
+
+export const RESELECTION_WORKING_DAYS = 5;
+
+/** Вибір дисциплін студентом (UC05, UC06, UC10) і підбиття підсумків (UC09). */
+export class SelectionService {
+  private repo: SelectionRepository;
+  private catalogs: CatalogClient;
+  private notifications: NotificationClient;
+  private checker: CreditNormChecker;
+  private calculator: ResultsCalculator;
+
+  constructor(repo: SelectionRepository, catalogs: CatalogClient, notifications: NotificationClient,
+    checker: CreditNormChecker, calculator: ResultsCalculator) {
+    this.repo = repo; this.catalogs = catalogs; this.notifications = notifications;
+    this.checker = checker; this.calculator = calculator;
+  }
+
+  async available(studentId: number, academicYear: string) {
+    const st = await this.requireStudent(studentId);
+    const pub = await this.catalogs.published(st.program_id, academicYear);
+    return pub.electives.filter((e) => e.year === st.year && e.status !== 'cancelled');
+  }
+
+  async submit(studentId: number, academicYear: string, electiveIds: number[], now = new Date()) {
+    const st = await this.requireStudent(studentId);
+    const pub = await this.catalogs.published(st.program_id, academicYear);
+    if (!pub.period || now < new Date(pub.period.start_date) || now > new Date(pub.period.end_date)) {
+      throw new HttpError(409, 'selection period is closed');
+    }
+    await this.validateAndSave(st.id, st.year, pub, electiveIds);
+  }
+
+  async reselect(studentId: number, academicYear: string, electiveIds: number[], now = new Date()) {
+    const st = await this.requireStudent(studentId);
+    const pub = await this.catalogs.published(st.program_id, academicYear);
+    const hadCancelled = (await this.repo.enrollmentsOfStudent(studentId)).some((e) => e.status === 'cancelled');
+    if (!hadCancelled || !pub.period) throw new HttpError(409, 'reselection is not available');
+    if (now > addWorkingDays(new Date(pub.period.end_date), RESELECTION_WORKING_DAYS)) throw new HttpError(409, 'reselection window is over');
+    await this.validateAndSave(st.id, st.year, pub, electiveIds);
+  }
+
+  enrollments(studentId: number) {
+    return this.repo.enrollmentsOfStudent(studentId);
+  }
+
+  activePeriods() {
+    return this.catalogs.activePeriods();
+  }
+
+  async finalize(programId: number, academicYear: string, now = new Date()) {
+    const pub = await this.catalogs.published(programId, academicYear);
+    const rows = await this.repo.enrollmentsOfCatalog(pub.catalog.id);
+    const res = this.calculator.calculate(pub.electives, rows.map((e) => ({
+      enrollmentId: e.id, electiveId: e.elective_id, studentId: e.student_id, averageGrade: e.average_grade })));
+    for (const id of res.accepted) await this.repo.setEnrollmentStatus(id, 'accepted');
+    for (const id of res.rejected) await this.repo.setEnrollmentStatus(id, 'rejected');
+    for (const id of res.confirmed) await this.repo.confirmElective(id);
+    const deadline = addWorkingDays(now, RESELECTION_WORKING_DAYS);
+    for (const id of res.cancelled) {
+      await this.repo.cancelElective(id);
+      const affected = rows.filter((e) => e.elective_id === id);
+      for (const e of affected) await this.repo.setEnrollmentStatus(e.id, 'cancelled');
+      const title = pub.electives.find((e) => e.id === id)?.title ?? String(id);
+      if (affected.length) await this.notifications.notifyCancellation(affected.map((e) => e.student_id), title, deadline);
+    }
+    return res;
+  }
+
+  private async validateAndSave(studentId: number, year: number, pub: Awaited<ReturnType<CatalogClient['published']>>, ids: number[]) {
+    const chosen = pub.electives.filter((e) => ids.includes(e.id) && e.year === year && e.status !== 'cancelled');
+    if (chosen.length !== new Set(ids).size) throw new HttpError(400, 'unknown or unavailable discipline');
+    const check = this.checker.check(chosen.map((e) => e.ects_credits), pub.creditNorm ?? 0);
+    if (!check.ok) throw new HttpError(422, `credit norm not met: ${check.total} of ${pub.creditNorm}`);
+    await this.repo.replaceChoice(studentId, ids);
+  }
+
+  private async requireStudent(id: number) {
+    const st = await this.repo.student(id);
+    if (!st) throw new HttpError(404, 'student not found');
+    return st;
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/SelectionController.ts ===
+import { Router, HttpError, type Request } from '@mcs/platform';
+import type { SelectionService } from './SelectionService.ts';
+import type { StatisticsService } from './StatisticsService.ts';
+
+function me(req: Request, role: string): number {
+  if (!req.user || req.user.role !== role) throw new HttpError(403, 'forbidden');
+  return req.user.id;
+}
+
+export class SelectionController {
+  private selection: SelectionService;
+  private statistics: StatisticsService;
+  constructor(selection: SelectionService, statistics: StatisticsService) { this.selection = selection; this.statistics = statistics; }
+
+  routes(): Router {
+    const s = this.selection, st = this.statistics;
+    type Choice = { academicYear: string; electiveIds: number[] };
+    return new Router()
+      .on('GET', '/selection/periods/active', () => s.activePeriods())
+      .on('GET', '/selection/:year/available', (r) => s.available(me(r, 'student'), r.params.year))
+      .on('PUT', '/selection/choice', (r) => { const b = r.body as Choice; return s.submit(me(r, 'student'), b.academicYear, b.electiveIds); })
+      .on('PUT', '/selection/reselection', (r) => { const b = r.body as Choice; return s.reselect(me(r, 'student'), b.academicYear, b.electiveIds); })
+      .on('POST', '/selection/programs/:programId/:year/finalize', (r) => s.finalize(Number(r.params.programId), r.params.year))
+      .on('GET', '/selection/programs/:programId/:year/statistics', (r) => { me(r, 'deanOffice'); return st.summary(Number(r.params.programId), r.params.year, Number(r.query.get('course'))); })
+      .on('GET', '/selection/programs/:programId/without-choice', (r) => st.studentsWithoutChoice(Number(r.params.programId), Number(r.query.get('course'))))
+      .on('GET', '/selection/group-lists', (r) => st.groupLists(me(r, 'teacher')))
+      .on('GET', '/selection/students/:id/enrollments', (r) => s.enrollments(Number(r.params.id)));
+  }
+}
+=== END ===
+
+=== FILE: services/notification-service/src/ReminderScheduler.ts ===
+import { callJson, env } from '@mcs/platform';
+import type { NotificationService } from './NotificationService.ts';
+
+export const REMINDER_DAYS_BEFORE_END = 3;
+const DAY = 86_400_000;
+
+/** Щоденна перевірка: за три дні до завершення періоду вибору – нагадування студентам без вибору (UC12). */
+export class ReminderScheduler {
+  private selectionUrl = env('SELECTION_URL', 'http://selection-service:8082');
+  private service: NotificationService;
+  constructor(service: NotificationService) { this.service = service; }
+
+  static isReminderDay(endDate: Date, now: Date): boolean {
+    const days = Math.floor((Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate()) -
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / DAY);
+    return days === REMINDER_DAYS_BEFORE_END;
+  }
+
+  async tick(now = new Date()): Promise<number> {
+    let sent = 0;
+    const periods = await callJson<{ program_id: number; academic_year: string; end_date: string }[]>(this.selectionUrl, '/selection/periods/active');
+    for (const p of periods) {
+      if (!ReminderScheduler.isReminderDay(new Date(p.end_date), now)) continue;
+      for (const course of [1, 2, 3, 4]) {
+        const students = await callJson<{ id: number }[]>(this.selectionUrl, `/selection/programs/${p.program_id}/without-choice?course=${course}`);
+        sent += await this.service.reminder(students.map((s) => s.id), p.end_date, new Date(now.getTime() - DAY).toISOString());
+      }
+    }
+    return sent;
+  }
+
+  start(): void {
+    setInterval(() => { this.tick().catch((e) => console.error('reminder tick failed:', e)); }, DAY / 24);
+  }
+}
+=== END ===
