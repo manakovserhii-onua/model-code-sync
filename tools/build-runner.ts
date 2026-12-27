@@ -9,7 +9,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isMain } from './facts.ts';
 
-export const MODELS: Record<string, string> = { ChatGPT: 'ChatGPT-6', Claude: 'Claude Sonnet 5.5', DeepSeek: 'DeepSeek-V4.1-Flash' };
+export const MODELS: Record<string, string> = { ChatGPT: 'ChatGPT-6', Claude: 'Claude Sonnet 5.6', DeepSeek: 'DeepSeek-V4.1-Flash' };
 /** Моделі, у яких базовий підхід може не вміститися в одне повідомлення (безкоштовний тариф): спершу текст, за відмови – файл. */
 export const FILE_BASELINE = new Set(['ChatGPT']);
 /** Типовий крок подання завдання: вставлення тексту, за відмови – файл. */
@@ -20,6 +20,12 @@ const SEND_TEXT = `<li><button class="primary" id="copy">Скопіювати з
  * застосунок Gemini на безкоштовному тарифі не дає зафіксувати модель, а Google AI Studio – скопіювати вихідний текст відповіді.
  */
 export const SERVICE: Record<string, { modelField?: string; storage?: string; open?: string; copy?: string; copyHint?: string; send?: string }> = {
+  Claude: {
+    modelField: 'Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)', storage: 'Claude-sonnet-5-6',
+    open: 'Відкрийте <b>новий інкогніто-чат</b> на <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a> (значок привида вгорі праворуч, <b>поза проєктами</b>). Перевірте: модель <b>Sonnet 5.6</b>, рівень (Effort) <b>Medium / «Середній»</b>, пошук в інтернеті вимкнено.',
+    send: '<li><button class="primary" id="copy">Скопіювати завдання</button> <span id="copyMsg"></span> – вставте його в чат (Ctrl+V) і надішліть <b>без жодного тексту</b>. Довгий текст Claude показує карткою-вкладенням, це нормально. Так подаються <b>всі</b> прогони.<div class="muted">Якщо вставити не вдалося: <button id="dl">Завантажити завдання як файл</button> і прикріпіть його, теж без тексту.</div></li>',
+    copy: 'Скопіюйте <b>всю</b> відповідь кнопкою копіювання під нею (не «Copy» у блоці коду) і вставте сюди <b>до закриття чату</b>: інкогніто-чат не зберігається в історії. Якщо Claude створив окремий документ або файл замість тексту в чаті, зупиніться й напишіть Манакову С. Ю.',
+  },
   DeepSeek: {
     modelField: 'DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)', storage: 'DeepSeek-deepthink',
     open: 'Відкрийте <b>новий чат</b> на <a href="https://chat.deepseek.com/" target="_blank" rel="noopener">chat.deepseek.com</a> і перевірте: <b>DeepThink увімкнено</b>, пошук (Search) вимкнено.',
