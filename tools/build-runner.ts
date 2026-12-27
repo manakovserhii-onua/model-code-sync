@@ -5,29 +5,25 @@
  * кнопка «Завантажити результати» дає один файл N5_відповіді_<Модель>.json (див. tools/import-bundle.ts).
  * Використання: node tools/build-runner.ts [корінь]  (після build-runs)
  */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isMain } from './facts.ts';
 
-export const MODELS: Record<string, string> = { ChatGPT: 'ChatGPT-6', Claude: 'Claude Sonnet 5.5', Gemini: 'Gemini Helium' };
+export const MODELS: Record<string, string> = { ChatGPT: 'ChatGPT-6', Claude: 'Claude Sonnet 5.5', DeepSeek: 'DeepSeek-V4.1-Flash' };
 /** Моделі, у яких базовий підхід може не вміститися в одне повідомлення (безкоштовний тариф): спершу текст, за відмови – файл. */
 export const FILE_BASELINE = new Set(['ChatGPT']);
 /** Типовий крок подання завдання: вставлення тексту, за відмови – файл. */
 const SEND_TEXT = `<li><button class="primary" id="copy">Скопіювати завдання</button> <span id="copyMsg"></span> – і вставте його в чат (Ctrl+V), надішліть без доповнень.
    <div class="muted">Якщо чат не приймає такий довгий текст: <button id="dl">Завантажити завдання як файл</button>, прикріпіть файл до повідомлення, напишіть «Виконай завдання з прикріпленого файлу.» і зазначте це в примітці.</div></li>`;
 /**
- * Моделі, які запускають не у звичайному вебзастосунку. Gemini – через Google AI Studio (з 27.12.2026): на безкоштовному тарифі
- * застосунок Gemini має лише режим Auto (сам обирає Helium або легшу модель), тому версію моделі там не зафіксувати.
- * Усі завдання подаються файлом: довгий текст AI Studio перетворює на вкладення, тож інакше спосіб подання залежав би від підходу.
- * storage – окремий ключ сховища браузера, щоб відповіді, отримані в Auto, не змішалися з новими.
+ * Особливі умови прогонів моделі (поле «Модель», ключ сховища браузера, підказки кроків). DeepSeek замінив Gemini 27.12.2026:
+ * застосунок Gemini на безкоштовному тарифі не дає зафіксувати модель, а Google AI Studio – скопіювати вихідний текст відповіді.
  */
-export const SERVICE: Record<string, { modelField: string; storage: string; open: string; copy: string; copyHint: string; send: string }> = {
-  Gemini: {
-    modelField: 'gemini-helium (Google AI Studio, Thinking level: High)', storage: 'Gemini-aistudio-file',
-    open: 'Відкрийте <b>новий чат</b> у Google AI Studio (<a href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a>), <b>не</b> в застосунку Gemini. Перевірте праворуч (Run settings): модель <b>Gemini Helium</b>, Thinking level <b>High</b>, System instructions порожні, усі інструменти (Tools) вимкнено.',
-    copy: 'Скопіюйте <b>всю</b> відповідь через меню «⋮» біля неї → <b>Copy as markdown</b> (не «Copy as text» і не виділенням мишею – зникають відступи) і вставте сюди.',
-    send: '<li><button class="primary" id="dl">Завантажити завдання як файл</button> <button id="copy" style="display:none"></button><span id="copyMsg"></span> – прикріпіть його в чаті, напишіть рівно <b>Виконай завдання з прикріпленого файлу.</b> <button onclick="navigator.clipboard.writeText(\'Виконай завдання з прикріпленого файлу.\')">Скопіювати цю фразу</button> і натисніть Run. Так подаються <b>всі</b> прогони, і короткі теж. Перевірте, що ім\'я файлу збігається з випадком і підходом угорі.</li>',
-    copyHint: 'Скопіюйте через меню «⋮» біля відповіді → Copy as markdown. Якщо не допомогло – увімкніть Raw Mode (меню «⋮» угорі сторінки AI Studio) і скопіюйте ще раз.',
+export const SERVICE: Record<string, { modelField?: string; storage?: string; open?: string; copy?: string; copyHint?: string; send?: string }> = {
+  DeepSeek: {
+    modelField: 'DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)', storage: 'DeepSeek-deepthink',
+    open: 'Відкрийте <b>новий чат</b> на <a href="https://chat.deepseek.com/" target="_blank" rel="noopener">chat.deepseek.com</a> і перевірте: <b>DeepThink увімкнено</b>, пошук (Search) вимкнено.',
+    copy: 'Дочекайтеся кінця міркувань і самої відповіді. Скопіюйте <b>всю</b> відповідь кнопкою копіювання під нею (не «Copy» у блоці коду) і вставте сюди. Блок міркувань не копіюйте: текст має починатися з «ЗМІНИ».',
   },
 };
 
@@ -73,6 +69,7 @@ const KEY = 'n5-runs-' + (D.storage || D.model);
 const S = JSON.parse(localStorage.getItem(KEY) || '{"answers":{},"model":""}');
 const $ = (id) => document.getElementById(id);
 $('model').value = S.model || D.modelField || D.version;
+for (const r of D.seed || []) { const k = r.case + '_' + r.approach; if (!S.answers[k]) S.answers[k] = r; }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 $('model').oninput = () => { S.model = $('model').value; save(); };
 /* Скопійовано показ, а не вихідний текст: у файлі немає жодного відступу, навіть після «{», або зламано коментарі. */
@@ -81,14 +78,24 @@ function lostFormat(t) {
   if (blocks.some((b) => !b.some((l) => /^[ \t]+\S/.test(l)) && b.some((l, i) => i + 1 < b.length && (/\{\s*$/.test(l) && !/^[}\])]/.test(b[i + 1]) || /^(services|environment):\s*$/.test(l))))) return true;
   return blocks.some((b) => b.some((l) => /^\s*\/\*.*[^*\s]\s*\/$/.test(l) && !l.includes('*/')));
 }
+/* Обірвана відповідь: є «ЗМІНИ», але немає ні розділу «ФАЙЛИ», ні файлів, ні рядка «немає», або останній файл не закрито. */
+function cutOff(t) {
+  if (!/ЗМІНИ/.test(t)) return false;
+  if (!/=== *(FILE|DELETE)/.test(t)) return !/^[#*\s]*ФАЙЛИ/m.test(t) && !/^[\s>*-]*(немає|без)(\s+(змін|розбіжностей|файлів|потрібних змін))?[\s.*]*$/im.test(t);
+  const last = t.split(/=== *FILE[^\n]*\n/).pop();
+  if (/=== *(END|DELETE)/.test(last)) return false;
+  return (last.match(/\{/g) || []).length > (last.match(/\}/g) || []).length;
+}
+const cut = (a) => !!a && !a.cutConfirmed && cutOff(a.text);
 const bad = (a) => !!a && !a.formatConfirmed && lostFormat(a.text);
-const open = (r) => !S.answers[r.key] || S.answers[r.key].downgrade || bad(S.answers[r.key]);
+const open = (r) => !S.answers[r.key] || S.answers[r.key].downgrade || bad(S.answers[r.key]) || cut(S.answers[r.key]);
 const firstOpen = () => { const i = D.order.findIndex(open); return i < 0 ? D.order.length : i; };
 const asFile = (r) => D.fileBaseline && r.approach === 'baseline';
 let cur = firstOpen();
 function check(t) {
   if (!t.trim()) return ['', null];
   if (lostFormat(t)) return ['<span class="warn">Втрачено відступи або службові символи: скопійовано показ відповіді, а не її вихідний текст. __COPYHINT__</span>', 'format'];
+  if (cutOff(t)) return ['<span class="warn">Схоже, відповідь обірвана: немає файлів або останній файл не завершено. Напишіть у тому самому чаті «продовжуй» (або натисніть кнопку продовження), допишіть нову частину сюди й поставте позначку «писав(ла) «продовжуй»».</span>', 'cut'];
   const hasChanges = /ЗМІНИ/.test(t), hasFiles = /=== *FILE/.test(t), none = /немає/i.test(t);
   if (hasChanges && (hasFiles || none)) return ['<span class="ok">✓ Схоже, скопійовано всю відповідь.</span>', true];
   if (!hasChanges && /^\s*(\/\*|@startuml|import |export |workspace|name:|CREATE )/.test(t)) return ['<span class="warn">Схоже, скопійовано лише блок коду. Скопіюйте всю відповідь кнопкою під відповіддю.</span>', false];
@@ -109,7 +116,7 @@ function render() {
   const tb = document.querySelector('#log tbody'); tb.innerHTML = '';
   D.order.forEach((r, i) => { const a = S.answers[r.key]; if (!a) return;
     const tr = document.createElement('tr');
-    [i + 1, r.case, r.approach + (a.attached ? ' (файл)' : ''), a.savedAt.replace('T', ' ').slice(0, 16), a.model, a.continued ? 'так' : '', (a.downgrade ? 'ПОВТОРИТИ: ліміт/інша модель. ' : '') + (bad(a) ? 'СКОПІЮВАТИ ЗНОВУ: втрачено відступи. ' : '') + a.note].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+    [i + 1, r.case, r.approach + (a.attached ? ' (файл)' : ''), a.savedAt.replace('T', ' ').slice(0, 16), a.model, a.continued ? 'так' : '', (a.downgrade ? 'ПОВТОРИТИ: ліміт/інша модель. ' : '') + (bad(a) ? 'СКОПІЮВАТИ ЗНОВУ: втрачено відступи. ' : '') + (cut(a) ? 'ОБІРВАНО: дописати після «продовжуй». ' : '') + a.note].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
     tr.onclick = () => { cur = i; render(); scrollTo(0, 0); }; tb.append(tr); });
 }
 $('answer').oninput = () => { $('check').innerHTML = check($('answer').value)[0]; };
@@ -130,10 +137,12 @@ $('save').onclick = () => {
   if (check(t)[1] === false && !confirm('Схоже, скопійовано лише блок коду, а не всю відповідь. Зберегти все одно?')) return;
   const lost = check(t)[1] === 'format';
   if (lost && !confirm('У відповіді немає відступів або зламано коментарі. Така відповідь непридатна для оцінювання, скопіюйте її інакше.\n\nНатисніть «OK», лише якщо модель справді написала саме так.')) return;
+  const short = check(t)[1] === 'cut';
+  if (short && !confirm('Схоже, відповідь обірвана. Поверніться в той самий чат, напишіть «продовжуй» і додайте решту.\n\nНатисніть «OK», лише якщо модель справді закінчила відповідь саме так.')) return;
   const r = D.order[cur];
   if ($('downgrade').checked && !confirm('Відповідь отримано не від основної моделі або після попередження про ліміт. Такий прогін доведеться повторити пізніше. Зберегти з позначкою?')) return;
   S.answers[r.key] = { case: r.case, approach: r.approach, n: cur + 1, text: t, continued: $('cont').checked, note: $('note').value,
-    downgrade: $('downgrade').checked, formatConfirmed: lost, attached: $('attachedBox').checked, model: $('model').value, savedAt: new Date().toISOString() };
+    downgrade: $('downgrade').checked, formatConfirmed: lost, cutConfirmed: short, attached: $('attachedBox').checked, model: $('model').value, savedAt: new Date().toISOString() };
   S.model = $('model').value; save();
   cur = firstOpen();
   render(); scrollTo(0, 0);
@@ -159,7 +168,10 @@ export function buildRunner(root: string, model: string): string {
   const prompts: Record<string, string> = {};
   for (const r of order) prompts[r.key] = readFileSync(join(root, 'runs', `${r.key}.txt`), 'utf8');
   const service = SERVICE[model];
-  const data = JSON.stringify({ model, version: MODELS[model], storage: service?.storage, modelField: service?.modelField, allFiles: !!service, fileBaseline: FILE_BASELINE.has(model), order, prompts }).replace(/</g, '\\u003c');
+  // прогони, уже виконані до створення сторінки (runs/seed_<Модель>.json, формат як у файлу результатів)
+  const seedFile = join(root, 'runs', `seed_${model}.json`);
+  const seed = existsSync(seedFile) ? (JSON.parse(readFileSync(seedFile, 'utf8')) as { runs: unknown[] }).runs : [];
+  const data = JSON.stringify({ model, version: MODELS[model], storage: service?.storage, modelField: service?.modelField, allFiles: !!service?.send, seed, fileBaseline: FILE_BASELINE.has(model), order, prompts }).replace(/</g, '\\u003c');
   return PAGE.replace('__COPY__', () => service?.copy ?? 'Скопіюйте <b>всю</b> відповідь кнопкою копіювання під відповіддю (не «Copy code» у блоці коду) і вставте сюди.')
     .replace('__SEND__', () => service?.send ?? SEND_TEXT)
     .replace('__COPYHINT__', () => service?.copyHint ?? 'Скопіюйте кнопкою копіювання під відповіддю, а не виділенням мишею.')
