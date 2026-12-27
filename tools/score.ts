@@ -10,6 +10,7 @@ import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { makeWork, isModelFile, isCodeFile, listFiles } from './workspace.ts';
 import { diffFacts, type Discrepancy } from './diff-facts.ts';
+import { checkRoutes } from './check-routes.ts';
 import { extractCodeFacts } from './extract-code-facts.ts';
 import { extractModelFacts } from './extract-model-facts.ts';
 import { loadCases, type CaseMeta } from './build-runs.ts';
@@ -78,6 +79,8 @@ export interface RunResult {
   model: string; case: string; approach: string; changed: string; level: string;
   parsed: boolean; parseMode: string; filesWritten: number; ignoredWrites: number; expected: number; resolved: number; unresolved: number;
   introduced: number; exact: boolean; valid: boolean | null; residual: string;
+  /** Лише для відповідей, що змінюють код: чи мають маршрут усі HTTP-виклики між контейнерами (null – не застосовно або не визначено). */
+  routesOk: boolean | null; brokenCalls: string; unresolvedCalls: number;
 }
 
 export function scoreOne(root: string, c: CaseMeta & { expected: Discrepancy[] }, text: string, model: string, approach: string): RunResult {
@@ -100,7 +103,7 @@ export function scoreOne(root: string, c: CaseMeta & { expected: Discrepancy[] }
     }
     let residual: Discrepancy[];
     try { residual = diffFacts(extractCodeFacts(work), extractModelFacts(work)); }
-    catch (e) { residual = [{ category: 'extraction-error', key: String((e as Error).message).slice(0, 80), code: null, model: null }]; }
+    catch (e) { residual = [{ category: 'extraction-error', key: String((e as Error).message).split('\n')[0].slice(0, 80), code: null, model: null }]; }
     const exp = new Set(c.expected.map(keyOf));
     const res = new Set(residual.map(keyOf));
     const resolved = [...exp].filter((k) => !res.has(k)).length;
@@ -113,10 +116,17 @@ export function scoreOne(root: string, c: CaseMeta & { expected: Discrepancy[] }
         valid = run('bash', ['tools/validate-models.sh', '.'], work);
       } else valid = null;
     }
+    let routesOk: boolean | null = null, brokenCalls = '', unresolvedCalls = 0;
+    if (written > 0 && c.update === 'code') {
+      try {
+        const rr = checkRoutes(work);
+        routesOk = rr.broken.length === 0; brokenCalls = rr.broken.join(' / '); unresolvedCalls = rr.unresolved.length;
+      } catch (e) { brokenCalls = `check-error: ${String((e as Error).message).split('\n')[0].slice(0, 80)}`; }
+    }
     return {
       model, case: c.id, approach, changed: c.changed, level: c.level, parsed: p.ok, parseMode: p.mode, filesWritten: written, ignoredWrites: ignored,
       expected: exp.size, resolved, unresolved: exp.size - resolved, introduced, exact: residual.length === 0, valid,
-      residual: residual.map(keyOf).join(' / '),
+      residual: residual.map(keyOf).join(' / '), routesOk, brokenCalls, unresolvedCalls,
     };
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -147,8 +157,8 @@ const pct = (x: number) => (100 * x).toFixed(1).replace('.', ',');
 export function summarize(rows: RunResult[]): { csv: string; md: string } {
   const groups = new Map<string, RunResult[]>();
   for (const r of rows) for (const g of [`${r.model}|${r.approach}`, `усі|${r.approach}`]) groups.set(g, [...(groups.get(g) ?? []), r]);
-  const csv = ['model;approach;runs;exact;exact_ci_low;exact_ci_high;recall;precision;valid;neutral_false_positive'];
-  const md = ['| Модель | Підхід | Прогонів | Повна синхронізація, % (95 % ДІ) | Повнота, % | Точність, % | Валідні, % | Хибні правки на нейтральних, % |', '|---|---|---|---|---|---|---|---|'];
+  const csv = ['model;approach;runs;exact;exact_ci_low;exact_ci_high;recall;precision;valid;neutral_false_positive;routes_checked;routes_ok'];
+  const md = ['| Модель | Підхід | Прогонів | Повна синхронізація, % (95 % ДІ) | Повнота, % | Точність, % | Валідні, % | Хибні правки на нейтральних, % | Виклики з маршрутом, % (n) |', '|---|---|---|---|---|---|---|---|---|'];
   for (const [g, rs] of [...groups].sort()) {
     const [model, approach] = g.split('|');
     const ex = rs.filter((r) => r.exact).length;
@@ -159,8 +169,10 @@ export function summarize(rows: RunResult[]): { csv: string; md: string } {
     const valid = withWrites.length ? withWrites.filter((r) => r.valid).length / withWrites.length : 1;
     const neutral = rs.filter((r) => r.level === 'Neutral');
     const fp = neutral.length ? neutral.filter((r) => r.filesWritten > 0).length / neutral.length : 0;
-    csv.push([model, approach, rs.length, (ex / rs.length).toFixed(4), lo.toFixed(4), hi.toFixed(4), recall.toFixed(4), precision.toFixed(4), valid.toFixed(4), fp.toFixed(4)].join(';'));
-    md.push(`| ${model} | ${approach} | ${rs.length} | ${pct(ex / rs.length)} (${pct(lo)}-${pct(hi)}) | ${pct(recall)} | ${pct(precision)} | ${pct(valid)} | ${pct(fp)} |`);
+    const routed = rs.filter((r) => r.routesOk !== null);
+    const routes = routed.length ? routed.filter((r) => r.routesOk).length / routed.length : null;
+    csv.push([model, approach, rs.length, (ex / rs.length).toFixed(4), lo.toFixed(4), hi.toFixed(4), recall.toFixed(4), precision.toFixed(4), valid.toFixed(4), fp.toFixed(4), routed.length, routes === null ? '' : routes.toFixed(4)].join(';'));
+    md.push(`| ${model} | ${approach} | ${rs.length} | ${pct(ex / rs.length)} (${pct(lo)}-${pct(hi)}) | ${pct(recall)} | ${pct(precision)} | ${pct(valid)} | ${pct(fp)} | ${routes === null ? '–' : `${pct(routes)} (${routed.length})`} |`);
   }
   md.push('', '| Модель | Лише конвеєр | Лише базовий | p (Мак-Немар) |', '|---|---|---|---|');
   for (const model of [...new Set(rows.map((r) => r.model)), 'усі']) {
@@ -189,7 +201,7 @@ if (isMain(import.meta.url)) {
       if (!c) continue;
       const r = scoreOne(root, c, readFileSync(join(respRoot, model, f), 'utf8'), model, approach);
       rows.push(r);
-      process.stderr.write(`${model} ${id} ${approach}: ${r.exact ? 'exact' : `${r.resolved}/${r.expected}, +${r.introduced}`}${r.valid === false ? ' INVALID' : ''}\n`);
+      process.stderr.write(`${model} ${id} ${approach}: ${r.exact ? 'exact' : `${r.resolved}/${r.expected}, +${r.introduced}`}${r.valid === false ? ' INVALID' : ''}${r.routesOk === false ? ` ROUTES: ${r.brokenCalls}` : ''}\n`);
     }
   }
   mkdirSync(join(root, 'results'), { recursive: true });
