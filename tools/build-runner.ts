@@ -10,8 +10,19 @@ import { join } from 'node:path';
 import { isMain } from './facts.ts';
 
 export const MODELS: Record<string, string> = { ChatGPT: 'ChatGPT-6', Claude: 'Claude Sonnet 5.5', Gemini: 'Gemini Helium' };
-/** Моделі, у яких базовий підхід подається файлом (повідомлення завдовге для безкоштовного тарифу вебінтерфейсу). */
+/** Моделі, у яких базовий підхід може не вміститися в одне повідомлення (безкоштовний тариф): спершу текст, за відмови – файл. */
 export const FILE_BASELINE = new Set(['ChatGPT']);
+/**
+ * Моделі, які запускають не у звичайному вебзастосунку. Gemini – через Google AI Studio (з 27.12.2026): на безкоштовному тарифі
+ * застосунок Gemini має лише режим Auto (сам обирає Helium або легшу модель), тому версію моделі там не зафіксувати.
+ * storage – окремий ключ сховища браузера, щоб відповіді, отримані в Auto, не змішалися з новими.
+ */
+export const SERVICE: Record<string, { modelField: string; storage: string; open: string }> = {
+  Gemini: {
+    modelField: 'gemini-helium (Google AI Studio, Thinking level: High)', storage: 'Gemini-aistudio',
+    open: 'Відкрийте <b>новий чат</b> у Google AI Studio (<a href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a>), <b>не</b> в застосунку Gemini. Перевірте праворуч (Run settings): модель <b>Gemini Helium</b>, Thinking level <b>High</b>, System instructions порожні, усі інструменти (Tools) вимкнено.',
+  },
+};
 
 const PAGE = String.raw`<!DOCTYPE html>
 <html lang="uk"><head><meta charset="utf-8"><title>N5 – прогони __MODEL__</title>
@@ -30,10 +41,10 @@ const PAGE = String.raw`<!DOCTYPE html>
 <div style="margin-top:8px"><progress id="prog" max="1" value="0"></progress> <span id="progText"></span></div></div>
 <div class="box" id="runBox">
  <div class="big" id="title"></div>
- <div id="fileMode" class="box" style="display:none;background:#fff8e1;border-color:#e0b84c">Цей прогін подається <b>файлом</b>: натисніть «Завантажити завдання як файл», прикріпіть файл до повідомлення в новому чаті й напишіть рівно: <b>Виконай завдання з прикріпленого файлу.</b><br>
+ <div id="fileMode" class="box" style="display:none;background:#fff8e1;border-color:#e0b84c">Спершу спробуйте <b>вставити текст</b>. Якщо ChatGPT повідомить, що повідомлення задовге, натисніть «Завантажити завдання як файл», прикріпіть файл у тому самому новому чаті, напишіть рівно <b>Виконай завдання з прикріпленого файлу.</b> і поставте позначку «завдання подано файлом» нижче.<br>
  Якщо ліміт вкладень вичерпано: <button id="skipFile">Перейти до наступного прогону без файлу</button> – цей прогін залишиться на потім.</div>
  <ol>
-  <li>Відкрийте <b>новий чат</b> у __MODEL__.</li>
+  <li>__OPEN__</li>
   <li><button class="primary" id="copy">Скопіювати завдання</button> <span id="copyMsg"></span> – і вставте його в чат (Ctrl+V), надішліть без доповнень.
    <div class="muted">Якщо чат не приймає такий довгий текст: <button id="dl">Завантажити завдання як файл</button>, прикріпіть файл до повідомлення, напишіть «Виконай завдання з прикріпленого файлу.» і зазначте це в примітці.</div></li>
   <li>Якщо відповідь обірвалася – напишіть у чаті «продовжуй» і позначте: <label><input type="checkbox" id="cont"> писав(ла) «продовжуй»</label></li>
@@ -41,6 +52,7 @@ const PAGE = String.raw`<!DOCTYPE html>
  </ol>
  <textarea id="answer" placeholder="Вставте сюди всю відповідь моделі (Ctrl+V)"></textarea>
  <div id="check" style="margin:6px 0"></div>
+ <label><input type="checkbox" id="attachedBox"> <b>завдання подано файлом</b> (вкладенням), а не вставленим текстом</label><br>
  <label><input type="checkbox" id="downgrade"> інтерфейс повідомив про ліміт моделі або перейшов на іншу модель</label><br>
  Примітка (необов'язково): <input type="text" id="note" style="width:60%" placeholder="наприклад: помилка мережі, вкладення замість тексту">
  <div style="margin-top:10px"><button class="primary" id="save">Зберегти й перейти до наступного</button> <button id="skipBack">← Попередній</button></div>
@@ -51,10 +63,10 @@ const PAGE = String.raw`<!DOCTYPE html>
 <script type="application/json" id="data">__DATA__</script>
 <script>
 const D = JSON.parse(document.getElementById('data').textContent);
-const KEY = 'n5-runs-' + D.model;
+const KEY = 'n5-runs-' + (D.storage || D.model);
 const S = JSON.parse(localStorage.getItem(KEY) || '{"answers":{},"model":""}');
 const $ = (id) => document.getElementById(id);
-$('model').value = S.model || D.version;
+$('model').value = S.model || D.modelField || D.version;
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 $('model').oninput = () => { S.model = $('model').value; save(); };
 const open = (r) => !S.answers[r.key] || S.answers[r.key].downgrade;
@@ -76,7 +88,8 @@ function render() {
     const r = D.order[cur], a = S.answers[r.key];
     $('title').textContent = 'Прогін ' + (cur + 1) + ' з ' + n + ': випадок ' + r.case + ', підхід ' + (r.approach === 'baseline' ? 'baseline (базовий)' : 'pipeline (конвеєр)');
     $('answer').value = a ? a.text : ''; $('cont').checked = a ? a.continued : false; $('note').value = a ? a.note : '';
-    $('downgrade').checked = a ? !!a.downgrade : false; $('fileMode').style.display = asFile(r) ? '' : 'none';
+    $('downgrade').checked = a ? !!a.downgrade : false; $('attachedBox').checked = a ? !!a.attached : false;
+    $('fileMode').style.display = asFile(r) ? '' : 'none';
     $('copyMsg').textContent = ''; $('check').innerHTML = check($('answer').value)[0]; $('skipBack').disabled = cur === 0;
   }
   const tb = document.querySelector('#log tbody'); tb.innerHTML = '';
@@ -104,7 +117,7 @@ $('save').onclick = () => {
   const r = D.order[cur];
   if ($('downgrade').checked && !confirm('Відповідь отримано не від основної моделі або після попередження про ліміт. Такий прогін доведеться повторити пізніше. Зберегти з позначкою?')) return;
   S.answers[r.key] = { case: r.case, approach: r.approach, n: cur + 1, text: t, continued: $('cont').checked, note: $('note').value,
-    downgrade: $('downgrade').checked, attached: asFile(r), model: $('model').value, savedAt: new Date().toISOString() };
+    downgrade: $('downgrade').checked, attached: $('attachedBox').checked, model: $('model').value, savedAt: new Date().toISOString() };
   S.model = $('model').value; save();
   cur = firstOpen();
   render(); scrollTo(0, 0);
@@ -129,8 +142,9 @@ export function buildRunner(root: string, model: string): string {
     .map((l) => l.split(';')).map(([, c, a]) => ({ key: `${c}_${a}`, case: c, approach: a }));
   const prompts: Record<string, string> = {};
   for (const r of order) prompts[r.key] = readFileSync(join(root, 'runs', `${r.key}.txt`), 'utf8');
-  const data = JSON.stringify({ model, version: MODELS[model], fileBaseline: FILE_BASELINE.has(model), order, prompts }).replace(/</g, '\\u003c');
-  return PAGE.replaceAll('__MODEL__', model).replaceAll('__VERSION__', MODELS[model]).replace('__DATA__', () => data);
+  const service = SERVICE[model];
+  const data = JSON.stringify({ model, version: MODELS[model], storage: service?.storage, modelField: service?.modelField, fileBaseline: FILE_BASELINE.has(model), order, prompts }).replace(/</g, '\\u003c');
+  return PAGE.replace('__OPEN__', () => service?.open ?? `Відкрийте <b>новий чат</b> у ${model}.`).replaceAll('__MODEL__', model).replaceAll('__VERSION__', MODELS[model]).replace('__DATA__', () => data);
 }
 
 if (isMain(import.meta.url)) {
