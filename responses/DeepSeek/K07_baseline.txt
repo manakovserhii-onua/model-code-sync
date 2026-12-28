@@ -1,0 +1,12 @@
+## ЗМІНИ
+- клас, Teacher, у коді оголошено атрибут `position`, якого немає в моделі `model/domain.puml` (клас Teacher без атрибутів)
+
+## ФАЙЛИ
+=== FILE: packages/domain/src/Teacher.ts ===
+import { User } from './User.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+
+export class Teacher extends User {
+  electives!: ElectiveDiscipline[];
+}
+=== END ===

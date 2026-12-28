@@ -1,0 +1,12 @@
+## ЗМІНИ
+- клас, Teacher, видалено атрибут position (є лише в коді, у моделі відсутній)
+
+## ФАЙЛИ
+=== FILE: packages/domain/src/Teacher.ts ===
+import { User } from './User.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+
+export class Teacher extends User {
+  electives!: ElectiveDiscipline[];
+}
+=== END ===
