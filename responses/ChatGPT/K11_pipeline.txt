@@ -1,0 +1,31 @@
+## **ЗМІНИ**
+
+\- **Клас — асоціація EducationalProgram – ElectiveDiscipline:** у коді наявний зв’язок багато-до-багатьох (`*` – `*`), представлений властивостями `EducationalProgram.catalogs`? Ні, відповідність цього зв’язку забезпечують `ElectiveDiscipline.programs` та `EducationalProgram` — у моделі асоціація відсутня. Видалено властивість `programs` і відповідний імпорт `EducationalProgram` з `ElectiveDiscipline.ts`.
+
+## **ФАЙЛИ**
+
+\=== FILE: packages/domain/src/ElectiveDiscipline.ts ===
+
+```
+import { Discipline } from './Discipline.ts';
+import type { Teacher } from './Teacher.ts';
+import type { StudyGroup } from './StudyGroup.ts';
+import type { Enrollment } from './Enrollment.ts';
+
+export type ElectiveStatus = 'offered' | 'confirmed' | 'cancelled';
+
+/** Вибіркова дисципліна каталогу (FR-02). */
+export class ElectiveDiscipline extends Discipline {
+  description!: string;
+  minStudents!: number;
+  maxStudents!: number;
+  year!: number;
+  status!: ElectiveStatus;
+  teacher!: Teacher;
+  /** @inverse 1 */
+  groups!: StudyGroup[];
+  enrollments!: Enrollment[];
+}
+```
+
+\=== END ===

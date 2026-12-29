@@ -1,0 +1,136 @@
+## ЗМІНИ
+
+- **Клас — AuditRecord:** додано асоціацію `user` з класом `User` відповідно до зв'язку `User "1" -- "*" AuditRecord`.
+- **Клас — DisciplineCatalog:** змінено `selectionPeriod` на `selectionPeriods` із кратністю `*` відповідно до моделі; додано зворотну асоціацію через `SelectionPeriod.catalog`.
+- **Клас — ElectiveDiscipline:** додано асоціацію `catalog` з класом `DisciplineCatalog` відповідно до композиції каталогу дисциплін.
+- **Клас — Notification:** додано асоціацію `student` з класом `Student`.
+- **Клас — SelectionPeriod:** додано асоціацію `catalog` з класом `DisciplineCatalog`.
+- **Клас — StudyGroup:** додано асоціації `elective` з класом `ElectiveDiscipline` та `enrollments` з класом `Enrollment`.
+
+Розбіжностей рівнів контейнерів і компонентів не виявлено. Інші класи та файли відповідають моделям і не потребують змін.
+
+## ФАЙЛИ
+
+\=== FILE: packages/domain/src/AuditRecord.ts ===
+
+```typescript
+import type { User } from './User.ts';
+
+/** Запис журналу змін (NFR-04). */
+export class AuditRecord {
+  id!: number;
+  time!: Date;
+  action!: string;
+  entity!: string;
+  user!: User;
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/DisciplineCatalog.ts ===
+
+```typescript
+import type { EducationalProgram } from './EducationalProgram.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+import type { SelectionPeriod } from './SelectionPeriod.ts';
+
+export type CatalogStatus = 'draft' | 'approved' | 'published' | 'archived';
+
+/** Каталог вибіркових дисциплін на навчальний рік (FR-01-FR-04, FR-21). */
+export class DisciplineCatalog {
+  id!: number;
+  academicYear!: string;
+  status!: CatalogStatus;
+  program!: EducationalProgram;
+  /** @composition @inverse 1 */
+  electives!: ElectiveDiscipline[];
+  /** @inverse 1 */
+  selectionPeriods!: SelectionPeriod[];
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/ElectiveDiscipline.ts ===
+
+```typescript
+import { Discipline } from './Discipline.ts';
+import type { Teacher } from './Teacher.ts';
+import type { StudyGroup } from './StudyGroup.ts';
+import type { Enrollment } from './Enrollment.ts';
+import type { EducationalProgram } from './EducationalProgram.ts';
+import type { DisciplineCatalog } from './DisciplineCatalog.ts';
+
+export type ElectiveStatus = 'offered' | 'confirmed' | 'cancelled';
+
+/** Вибіркова дисципліна каталогу (FR-02). */
+export class ElectiveDiscipline extends Discipline {
+  description!: string;
+  minStudents!: number;
+  maxStudents!: number;
+  year!: number;
+  status!: ElectiveStatus;
+  teacher!: Teacher;
+  catalog!: DisciplineCatalog;
+  /** @inverse 1 */
+  groups!: StudyGroup[];
+  enrollments!: Enrollment[];
+  /** @inverse * */
+  programs!: EducationalProgram[];
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/Notification.ts ===
+
+```typescript
+import type { Student } from './Student.ts';
+
+export type NotificationType = 'reminder' | 'cancellation' | 'reselection';
+
+/** Повідомлення студенту (FR-12, FR-15). */
+export class Notification {
+  id!: number;
+  type!: NotificationType;
+  text!: string;
+  sentAt!: Date;
+  student!: Student;
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/SelectionPeriod.ts ===
+
+```typescript
+import type { DisciplineCatalog } from './DisciplineCatalog.ts';
+
+/** Період вибору, який встановлює деканат (FR-10). */
+export class SelectionPeriod {
+  id!: number;
+  startDate!: Date;
+  endDate!: Date;
+  catalog!: DisciplineCatalog;
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/StudyGroup.ts ===
+
+```typescript
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+import type { Enrollment } from './Enrollment.ts';
+
+/** Академічна група вибіркової дисципліни (FR-18). */
+export class StudyGroup {
+  id!: number;
+  number!: string;
+  elective!: ElectiveDiscipline;
+  enrollments!: Enrollment[];
+}
+```
+
+\=== END ===

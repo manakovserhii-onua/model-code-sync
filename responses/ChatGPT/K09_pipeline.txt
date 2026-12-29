@@ -1,0 +1,22 @@
+## **ЗМІНИ**
+
+\- **Клас — Discipline:** перейменовано атрибут `ectsCredits` на `credits`. Це одна зміна перейменування, підтверджена парою розбіжностей: атрибут є лише в коді (`ectsCredits`) та атрибут є лише в моделі (`credits`). Тип `number` не змінився.
+
+## **ФАЙЛИ**
+
+\=== FILE: packages/domain/src/Discipline.ts ===
+
+```
+import type { IndividualStudyPlan } from './IndividualStudyPlan.ts';
+
+/** Навчальна дисципліна (абстрактна). */
+export abstract class Discipline {
+  id!: number;
+  title!: string;
+  credits!: number;
+  semester!: number;
+  plans!: IndividualStudyPlan[];
+}
+```
+
+\=== END ===

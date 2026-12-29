@@ -1,0 +1,197 @@
+## **ЗМІНИ**
+
+- контейнер: `notification-service → mail` — змінено протокол залежності з SMTP на HTTPS відповідно до `EXT_MAIL_URL`.
+- компонент: `MailSender → mail` — змінено протокол залежності з SMTP на HTTPS відповідно до виклику `env('EXT_MAIL_URL', 'https://mail-api.university.local/v1/')`.
+
+## **ФАЙЛИ**
+
+\=== FILE: model/workspace.dsl ===\
+/\*\
+&#x20;\* Модель C4 підсистеми вибору вибіркових дисциплін «Електронного деканату» (v1.0).\
+&#x20;\* Відповідність коду: контейнер = сервіс у compose.yml або тека frontends/<ім'я>;\
+&#x20;\* компонент = клас у <контейнер>/src/<Клас>.ts; зовнішня система = змінна EXT\_\<ID>\_URL (ідентифікатор елемента = id).\
+&#x20;\*/\
+workspace "Електронний деканат" "Підсистема вибору вибіркових дисциплін" {\
+\
+&#x20;   model {\
+&#x20;       student = person "Студент" "Обирає дисципліни, підписує ІНП"\
+&#x20;       guarantor = person "Гарант освітньої програми" "Формує каталог дисциплін"\
+&#x20;       academicOffice = person "Працівник навчального відділу" "Погоджує каталог"\
+&#x20;       deanOffice = person "Працівник деканату" "Встановлює період вибору, переглядає статистику, формує ІНП"\
+&#x20;       dean = person "Декан" "Затверджує ІНП"\
+&#x20;       teacher = person "Викладач" "Переглядає списки груп"\
+&#x20;       admin = person "Адміністратор системи" "Керує ролями й нормами кредитів"\
+\
+&#x20;       idp = softwareSystem "Корпоративний сервіс автентифікації" "Облікові записи університету" "External"\
+&#x20;       contingent = softwareSystem "База контингенту" "Студенти, освітні програми, середні бали" "External"\
+&#x20;       schedule = softwareSystem "Система складання розкладу" "Приймає результати вибору" "External"\
+&#x20;       mail = softwareSystem "Поштовий сервер" "Пошта університету" "External"\
+\
+&#x20;       electives = softwareSystem "Підсистема вибору вибіркових дисциплін" {\
+&#x20;           shell = container "shell" "Оболонка мікрофронтендів: вхід, меню, маршрутизація між модулями" "TypeScript, Module Federation" "Web Browser"\
+&#x20;           catalogMfe = container "catalog-mfe" "Формування, погодження й публікація каталогу" "TypeScript, Module Federation" "Web Browser"\
+&#x20;           selectionMfe = container "selection-mfe" "Перегляд доступних дисциплін і вибір" "TypeScript, Module Federation" "Web Browser"\
+&#x20;           plansMfe = container "plans-mfe" "Підписання й затвердження індивідуальних планів" "TypeScript, Module Federation" "Web Browser"\
+&#x20;           edge = container "edge" "Віддача статичних ресурсів оболонки й мікрофронтендів" "Node.js" {\
+&#x20;               staticServer = component "StaticServer" "Статичні ресурси /static/<застосунок>/..." "TypeScript"\
+&#x20;           }\
+&#x20;           gateway = container "gateway" "API-шлюз: автентифікація, маршрутизація, журнал змін, ролі" "Node.js, TypeScript" {\
+&#x20;               authMiddleware = component "AuthMiddleware" "Перевірка токена корпоративного облікового запису" "TypeScript"\
+&#x20;               apiRouter = component "ApiRouter" "Маршрутизація запитів API до сервісів" "TypeScript"\
+&#x20;               auditLogger = component "AuditLogger" "Журнал змін вибору й рішень деканату" "TypeScript"\
+&#x20;               roleRegistry = component "RoleRegistry" "Ролі користувачів" "TypeScript"\
+&#x20;           }\
+&#x20;           catalogService = container "catalog-service" "Каталог дисциплін, період вибору, норми кредитів" "Node.js, TypeScript" {\
+&#x20;               catalogController = component "CatalogController" "HTTP-маршрути каталогу" "TypeScript"\
+&#x20;               catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"\
+&#x20;               catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"\
+&#x20;           }\
+&#x20;           selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {\
+&#x20;               selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"\
+&#x20;               selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків" "TypeScript"\
+&#x20;               statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"\
+&#x20;               creditNormChecker = component "CreditNormChecker" "Перевірка норми кредитів" "TypeScript"\
+&#x20;               resultsCalculator = component "ResultsCalculator" "Скасування за мінімумом, відбір за середнім балом" "TypeScript"\
+&#x20;               selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"\
+&#x20;               catalogClient = component "CatalogClient" "Читання опублікованих каталогів" "TypeScript"\
+&#x20;               notificationClient = component "NotificationClient" "Повідомлення про скасування" "TypeScript"\
+&#x20;           }\
+&#x20;           planService = container "plan-service" "Індивідуальні навчальні плани" "Node.js, TypeScript" {\
+&#x20;               planController = component "PlanController" "HTTP-маршрути ІНП" "TypeScript"\
+&#x20;               planLogic = component "PlanService" "Формування, підписання, затвердження ІНП" "TypeScript"\
+&#x20;               planRepository = component "PlanRepository" "Доступ до даних ІНП" "TypeScript"\
+&#x20;               planSelectionClient = component "SelectionClient" "Результати вибору студента" "TypeScript"\
+&#x20;           }\
+&#x20;           notificationService = container "notification-service" "Повідомлення й нагадування електронною поштою" "Node.js, TypeScript" {\
+&#x20;               notificationController = component "NotificationController" "HTTP-маршрути повідомлень" "TypeScript"\
+&#x20;               notificationLogic = component "NotificationService" "Тексти й надсилання повідомлень" "TypeScript"\
+&#x20;               reminderScheduler = component "ReminderScheduler" "Нагадування за три дні до завершення вибору" "TypeScript"\
+&#x20;               notificationRepository = component "NotificationRepository" "Доступ до повідомлень" "TypeScript"\
+&#x20;               mailSender = component "MailSender" "Надсилання листів" "TypeScript"\
+&#x20;           }\
+&#x20;           integrationService = container "integration-service" "Імпорт контингенту й експорт до розкладу" "Node.js, TypeScript" {\
+&#x20;               integrationController = component "IntegrationController" "HTTP-маршрути інтеграції" "TypeScript"\
+&#x20;               contingentImporter = component "ContingentImporter" "Імпорт студентів і програм" "TypeScript"\
+&#x20;               scheduleExporter = component "ScheduleExporter" "Експорт результатів вибору у CSV" "TypeScript"\
+&#x20;               integrationRepository = component "IntegrationRepository" "Доступ до даних студентів і записів" "TypeScript"\
+&#x20;           }\
+&#x20;           db = container "db" "Дані підсистеми" "PostgreSQL 16" "Database"\
+&#x20;       }\
+\
+&#x20;       \# Люди\
+&#x20;       student -> shell "Обирає дисципліни, підписує ІНП"\
+&#x20;       guarantor -> shell "Формує каталог"\
+&#x20;       academicOffice -> shell "Погоджує каталог"\
+&#x20;       deanOffice -> shell "Керує вибором"\
+&#x20;       dean -> shell "Затверджує ІНП"\
+&#x20;       teacher -> shell "Переглядає списки груп"\
+&#x20;       admin -> shell "Адмініструє"\
+\
+&#x20;       \# Контейнери\
+&#x20;       shell -> catalogMfe "Завантажує модуль" "Module Federation"\
+&#x20;       shell -> selectionMfe "Завантажує модуль" "Module Federation"\
+&#x20;       shell -> plansMfe "Завантажує модуль" "Module Federation"\
+&#x20;       catalogMfe -> gateway "Викликає API" "HTTP/JSON"\
+&#x20;       selectionMfe -> gateway "Викликає API" "HTTP/JSON"\
+&#x20;       plansMfe -> gateway "Викликає API" "HTTP/JSON"\
+\
+&#x20;       \# Компоненти (залежності між контейнерами виводяться з них)\
+&#x20;       authMiddleware -> idp "Перевіряє токен" "HTTPS"\
+&#x20;       apiRouter -> catalogService "Передає запити" "HTTP/JSON"\
+&#x20;       apiRouter -> selectionService "Передає запити" "HTTP/JSON"\
+&#x20;       apiRouter -> planService "Передає запити" "HTTP/JSON"\
+&#x20;       apiRouter -> integrationService "Передає запити" "HTTP/JSON"\
+&#x20;       auditLogger -> db "Записує журнал" "SQL"\
+&#x20;       roleRegistry -> db "Читає й змінює ролі" "SQL"\
+\
+&#x20;       catalogController -> catalogLogic "Викликає"\
+&#x20;       catalogLogic -> catalogRepository "Викликає"\
+&#x20;       catalogRepository -> db "Читає й пише" "SQL"\
+\
+&#x20;       selectionController -> selectionLogic "Викликає"\
+&#x20;       selectionController -> statisticsService "Викликає"\
+&#x20;       selectionLogic -> selectionRepository "Викликає"\
+&#x20;       selectionLogic -> catalogClient "Викликає"\
+&#x20;       selectionLogic -> notificationClient "Викликає"\
+&#x20;       selectionLogic -> creditNormChecker "Викликає"\
+&#x20;       selectionLogic -> resultsCalculator "Викликає"\
+&#x20;       statisticsService -> selectionRepository "Викликає"\
+&#x20;       statisticsService -> catalogClient "Викликає"\
+&#x20;       selectionRepository -> db "Читає й пише" "SQL"\
+&#x20;       catalogClient -> catalogService "Читає опубліковані каталоги" "HTTP/JSON"\
+&#x20;       notificationClient -> notificationService "Надсилає повідомлення про скасування" "HTTP/JSON"\
+\
+&#x20;       planController -> planLogic "Викликає"\
+&#x20;       planLogic -> planRepository "Викликає"\
+&#x20;       planLogic -> planSelectionClient "Викликає"\
+&#x20;       planRepository -> db "Читає й пише" "SQL"\
+&#x20;       planSelectionClient -> selectionService "Читає результати вибору" "HTTP/JSON"\
+\
+&#x20;       notificationController -> notificationLogic "Викликає"\
+&#x20;       notificationLogic -> notificationRepository "Викликає"\
+&#x20;       notificationLogic -> mailSender "Викликає"\
+&#x20;       reminderScheduler -> notificationLogic "Викликає"\
+&#x20;       reminderScheduler -> catalogService "Читає активні періоди" "HTTP/JSON"\
+&#x20;       reminderScheduler -> selectionService "Читає студентів без вибору" "HTTP/JSON"\
+&#x20;       notificationRepository -> db "Читає й пише" "SQL"\
+&#x20;       mailSender -> mail "Надсилає листи" "HTTPS"\
+\
+&#x20;       integrationController -> contingentImporter "Викликає"\
+&#x20;       integrationController -> scheduleExporter "Викликає"\
+&#x20;       contingentImporter -> integrationRepository "Викликає"\
+&#x20;       contingentImporter -> contingent "Отримує контингент" "HTTPS"\
+&#x20;       scheduleExporter -> integrationRepository "Викликає"\
+&#x20;       scheduleExporter -> schedule "Передає результати вибору" "HTTPS"\
+&#x20;       integrationRepository -> db "Читає й пише" "SQL"\
+&#x20;   }\
+\
+&#x20;   views {\
+&#x20;       systemContext electives "Context" {\
+&#x20;           include \*\
+&#x20;           autoLayout lr\
+&#x20;       }\
+&#x20;       container electives "Containers" {\
+&#x20;           include \*\
+&#x20;           autoLayout lr\
+&#x20;       }\
+&#x20;       component gateway "Gateway" {\
+&#x20;           include \*\
+&#x20;           autoLayout lr\
+&#x20;       }\
+&#x20;       component catalogService "Catalog" {\
+&#x20;           include \*\
+&#x20;           autoLayout lr\
+&#x20;       }\
+&#x20;       component selectionService "Selection" {\
+&#x20;           include \*\
+&#x20;           autoLayout lr\
+&#x20;       }\
+&#x20;       component planService "Plans" {\
+&#x20;           include \*\
+&#x20;           autoLayout lr\
+&#x20;       }\
+&#x20;       component notificationService "Notifications" {\
+&#x20;           include \*\
+&#x20;           autoLayout lr\
+&#x20;       }\
+&#x20;       component integrationService "Integration" {\
+&#x20;           include \*\
+&#x20;           autoLayout lr\
+&#x20;       }\
+&#x20;       styles {\
+&#x20;           element "Person" {\
+&#x20;               shape Person\
+&#x20;           }\
+&#x20;           element "Database" {\
+&#x20;               shape Cylinder\
+&#x20;           }\
+&#x20;           element "Web Browser" {\
+&#x20;               shape WebBrowser\
+&#x20;           }\
+&#x20;           element "External" {\
+&#x20;               background #999999\
+&#x20;           }\
+&#x20;       }\
+&#x20;   }\
+}\
+\=== END ===

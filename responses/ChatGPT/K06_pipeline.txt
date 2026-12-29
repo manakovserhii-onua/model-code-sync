@@ -1,0 +1,108 @@
+## **ЗМІНИ**
+
+- клас — Employee: у коді додано абстрактний клас `Employee`, якого немає в моделі. Додано атрибут `department : string`.
+- узагальнення — Employee → User: у коді `Employee` успадковує `User`. Додано відповідне узагальнення до моделі.
+- узагальнення — Teacher → Employee: у коді `Teacher` тепер успадковує `Employee`. Додано відповідне узагальнення до моделі.
+- узагальнення — Teacher → User: у моделі було пряме успадкування `Teacher` від `User`, якого більше немає в коді. Замінено на успадкування через `Employee`.
+
+## **ФАЙЛИ**
+
+\=== FILE: model/domain.puml ===\
+@startuml domain\
+' Модель класів підсистеми вибору вибіркових дисциплін (v1.0).\
+' Класи й зв'язки – еталон статті N1 (v1.0) з типами атрибутів; псевдонім класу = ім'я класу в packages/domain/src.\
+' Технічний ідентифікатор id не моделюється. «T [0..1]» відповідає типу «T | null» у коді.\
+skinparam defaultFontName DejaVu Sans\
+skinparam shadowing false\
+hide circle\
+hide methods\
+hide empty members\
+skinparam classAttributeIconSize 0\
+\
+class "Користувач" as User {\
+&#x20; login : string\
+&#x20; fullName : string\
+&#x20; role : UserRole\
+&#x20; email : string\
+}\
+abstract class "Працівник" as Employee {\
+&#x20; department : string\
+}\
+class "Студент" as Student {\
+&#x20; year : number\
+&#x20; averageGrade : number\
+}\
+class "Викладач" as Teacher {\
+&#x20; position : string\
+}\
+class "ОсвітняПрограма" as EducationalProgram {\
+&#x20; title : string\
+&#x20; creditNorm : number\
+}\
+class "КаталогДисциплін" as DisciplineCatalog {\
+&#x20; academicYear : string\
+&#x20; status : CatalogStatus\
+}\
+abstract class "НавчальнаДисципліна" as Discipline {\
+&#x20; title : string\
+&#x20; ectsCredits : number\
+&#x20; semester : number\
+}\
+class "ОбовʼязковаДисципліна" as MandatoryDiscipline\
+class "ВибірковаДисципліна" as ElectiveDiscipline {\
+&#x20; description : string\
+&#x20; minStudents : number\
+&#x20; maxStudents : number\
+&#x20; year : number\
+&#x20; status : ElectiveStatus\
+}\
+class "ПеріодВибору" as SelectionPeriod {\
+&#x20; startDate : Date\
+&#x20; endDate : Date\
+}\
+class "ЗаписНаДисципліну" as Enrollment {\
+&#x20; enrolledAt : Date\
+&#x20; status : EnrollmentStatus\
+}\
+class "Група" as StudyGroup {\
+&#x20; number : string\
+}\
+class "ІндивідуальнийНавчальнийПлан" as IndividualStudyPlan {\
+&#x20; academicYear : string\
+&#x20; status : PlanStatus\
+&#x20; signedAt : Date [0..1]\
+&#x20; approvedAt : Date [0..1]\
+}\
+class "Повідомлення" as Notification {\
+&#x20; type : NotificationType\
+&#x20; text : string\
+&#x20; sentAt : Date\
+}\
+class "ЗаписЖурналу" as AuditRecord {\
+&#x20; time : Date\
+&#x20; action : string\
+&#x20; entity : string\
+}\
+\
+User <|-- Employee\
+Employee <|-- Teacher\
+User <|-- Student\
+Discipline <|-- ElectiveDiscipline\
+Discipline <|-- MandatoryDiscipline\
+\
+EducationalProgram "1" -- "\*" Student\
+EducationalProgram "1" -- "\*" DisciplineCatalog\
+DisciplineCatalog "1" \*-- "\*" ElectiveDiscipline\
+Teacher "1" -- "\*" ElectiveDiscipline\
+DisciplineCatalog "1" -- "1" SelectionPeriod\
+Student "1" -- "\*" Enrollment\
+ElectiveDiscipline "1" -- "\*" Enrollment\
+ElectiveDiscipline "1" -- "\*" StudyGroup\
+StudyGroup "0..1" -- "\*" Enrollment\
+Student "1" -- "\*" IndividualStudyPlan\
+IndividualStudyPlan "\*" -- "\*" Discipline\
+User "1" -- "\*" AuditRecord\
+Student "1" -- "\*" Notification\
+ElectiveDiscipline "\*" -- "\*" EducationalProgram\
+@enduml\
+\=== END ===

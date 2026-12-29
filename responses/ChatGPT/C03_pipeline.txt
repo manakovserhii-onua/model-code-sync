@@ -1,0 +1,127 @@
+## **ЗМІНИ**
+
+- **Компонент —&#x20;**`ReminderScheduler`**:** залежність HTTP/JSON від `catalog-service` вилучено. Отримання активних періодів перенесено на наявну залежність від `selection-service`.
+- **Контейнер —&#x20;**`notification-service`**:** залежність HTTP/JSON від `catalog-service` вилучено разом із застарілою змінною середовища `CATALOG_URL`.
+
+## **ФАЙЛИ**
+
+\=== FILE: compose.yml ===\
+\# Підсистема вибору вибіркових дисциплін «Електронного деканату» (еталонна реалізація v1.0).\
+\# Топологія контейнерів відповідає стенду C статті N2 (edge, gateway, сервіси, PostgreSQL).\
+name: electives\
+x-node: &node\
+&#x20; image: node:22-alpine\
+&#x20; working_dir: /app\
+&#x20; volumes: ["./:/app:ro"]\
+services:\
+&#x20; db:\
+&#x20;   image: postgres:16-alpine\
+&#x20;   environment: { POSTGRES_USER: dean, POSTGRES_PASSWORD: dean, POSTGRES_DB: electives }\
+&#x20;   volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro"]\
+&#x20;   labels: { c4.technology: "PostgreSQL 16" }\
+&#x20; edge:\
+&#x20;   <<: \*node\
+&#x20;   command: ["node", "edge/src/main.ts"]\
+&#x20;   environment: { PORT: "8090", STATIC_ROOT: /app/frontends }\
+&#x20;   ports: ["8090:8090"]\
+&#x20;   labels: { c4.technology: "Node.js" }\
+&#x20; gateway:\
+&#x20;   <<: \*node\
+&#x20;   command: ["node", "gateway/src/main.ts"]\
+&#x20;   environment:\
+&#x20;     PORT: "8080"\
+&#x20;     DATABASE_URL: postgres\://dean:dean\@db:5432/electives\
+&#x20;     CATALOG_URL: http\://catalog-service:8081\
+&#x20;     SELECTION_URL: http\://selection-service:8082\
+&#x20;     PLAN_URL: http\://plan-service:8083\
+&#x20;     INTEGRATION_URL: http\://integration-service:8085\
+&#x20;     EXT_IDP_URL: https\://sso.university.local/\
+&#x20;   ports: ["8080:8080"]\
+&#x20;   depends_on: [db, catalog-service, selection-service, plan-service, integration-service]\
+&#x20;   labels: { c4.technology: "Node.js, TypeScript" }\
+&#x20; catalog-service:\
+&#x20;   <<: \*node\
+&#x20;   command: ["node", "services/catalog-service/src/main.ts"]\
+&#x20;   environment:\
+&#x20;     PORT: "8081"\
+&#x20;     DATABASE_URL: postgres\://dean:dean\@db:5432/electives\
+&#x20;   depends_on: [db]\
+&#x20;   labels: { c4.technology: "Node.js, TypeScript" }\
+&#x20; selection-service:\
+&#x20;   <<: \*node\
+&#x20;   command: ["node", "services/selection-service/src/main.ts"]\
+&#x20;   environment:\
+&#x20;     PORT: "8082"\
+&#x20;     DATABASE_URL: postgres\://dean:dean\@db:5432/electives\
+&#x20;     CATALOG_URL: http\://catalog-service:8081\
+&#x20;     NOTIFICATION_URL: http\://notification-service:8084\
+&#x20;   depends_on: [db, catalog-service, notification-service]\
+&#x20;   labels: { c4.technology: "Node.js, TypeScript" }\
+&#x20; plan-service:\
+&#x20;   <<: \*node\
+&#x20;   command: ["node", "services/plan-service/src/main.ts"]\
+&#x20;   environment:\
+&#x20;     PORT: "8083"\
+&#x20;     DATABASE_URL: postgres\://dean:dean\@db:5432/electives\
+&#x20;     SELECTION_URL: http\://selection-service:8082\
+&#x20;   depends_on: [db, selection-service]\
+&#x20;   labels: { c4.technology: "Node.js, TypeScript" }\
+&#x20; notification-service:\
+&#x20;   <<: \*node\
+&#x20;   command: ["node", "services/notification-service/src/main.ts"]\
+&#x20;   environment:\
+&#x20;     PORT: "8084"\
+&#x20;     DATABASE_URL: postgres\://dean:dean\@db:5432/electives\
+&#x20;     SELECTION_URL: http\://selection-service:8082\
+&#x20;     EXT_MAIL_URL: smtp\://mail.university.local:25\
+&#x20;   depends_on: [db]\
+&#x20;   labels: { c4.technology: "Node.js, TypeScript" }\
+&#x20; integration-service:\
+&#x20;   <<: \*node\
+&#x20;   command: ["node", "services/integration-service/src/main.ts"]\
+&#x20;   environment:\
+&#x20;     PORT: "8085"\
+&#x20;     DATABASE_URL: postgres\://dean:dean\@db:5432/electives\
+&#x20;     EXT_CONTINGENT_URL: https\://contingent.university.local/api/\
+&#x20;     EXT_SCHEDULE_URL: https\://schedule.university.local/import/electives\
+&#x20;   depends_on: [db]\
+&#x20;   labels: { c4.technology: "Node.js, TypeScript" }\
+\=== END ===
+
+\=== FILE: services/notification-service/src/ReminderScheduler.ts ===\
+import { callJson, env } from '@mcs/platform';\
+import type { NotificationService } from './NotificationService.ts';\
+\
+export const REMINDER_DAYS_BEFORE_END = 3;\
+const DAY = 86_400_000;\
+\
+/\*\* Щоденна перевірка: за три дні до завершення періоду вибору – нагадування студентам без вибору (UC12). \*/\
+export class ReminderScheduler {\
+&#x20; private selectionUrl = env('SELECTION_URL', 'http\://selection-service:8082');\
+&#x20; private service: NotificationService;\
+&#x20; constructor(service: NotificationService) { this.service = service; }\
+\
+&#x20; static isReminderDay(endDate: Date, now: Date): boolean {\
+&#x20;   const days = Math.floor((Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate()) -\
+&#x20;     Date.UTC(now\.getUTCFullYear(), now\.getUTCMonth(), now\.getUTCDate())) / DAY);\
+&#x20;   return days === REMINDER_DAYS_BEFORE_END;\
+&#x20; }\
+\
+&#x20; async tick(now = new Date()): Promise\<number> {\
+&#x20;   let sent = 0;\
+&#x20;   const periods = await callJson<{ program_id: number; academic_year: string; end_date: string }[]>(this.selectionUrl, '/periods/active');\
+&#x20;   for (const p of periods) {\
+&#x20;     if (!ReminderScheduler.isReminderDay(new Date(p.end_date), now)) continue;\
+&#x20;     for (const course of [1, 2, 3, 4]) {\
+&#x20;       const students = await callJson<{ id: number }[]>(this.selectionUrl, \`/selection/programs/${p.program_id}/without-choice?course=${course}\`);\
+&#x20;       sent += await this.service.reminder(students.map((s) => s.id), p.end_date, new Date(now\.getTime() - DAY).toISOString());\
+&#x20;     }\
+&#x20;   }\
+&#x20;   return sent;\
+&#x20; }\
+\
+&#x20; start(): void {\
+&#x20;   setInterval(() => { this.tick().catch((e) => console.error('reminder tick failed:', e)); }, DAY / 24);\
+&#x20; }\
+}\
+\=== END ===

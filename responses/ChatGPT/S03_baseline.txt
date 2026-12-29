@@ -1,0 +1,189 @@
+## **ЗМІНИ**
+
+- **Клас — IndividualStudyPlan:** у моделі додано атрибут `signatureId : string [0..1]`; у коді відсутнє відповідне nullable-поле.
+- **Клас — EducationalProgram:** відсутні зворотні асоціації `students: Student[]` та `electives: ElectiveDiscipline[]`.
+- **Клас — DisciplineCatalog:** відсутня зворотна асоціація `ElectiveDiscipline.catalog`.
+- **Клас — SelectionPeriod:** відсутня зворотна асоціація `DisciplineCatalog`.
+- **Клас — StudyGroup:** відсутні асоціації `elective: ElectiveDiscipline` та `enrollments: Enrollment[]`.
+- **Клас — AuditRecord:** відсутня асоціація `user: User`.
+- **Клас — Notification:** відсутня асоціація `student: Student`.
+
+**Рівень контейнерів і компонентів C4:** розбіжностей не виявлено. Імена контейнерів, технології, компоненти та їхні залежності відповідають моделям.
+
+## **ФАЙЛИ**
+
+\=== FILE: packages/domain/src/EducationalProgram.ts ===
+
+```typescript
+import type { DisciplineCatalog } from './DisciplineCatalog.ts';
+import type { Student } from './Student.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+
+/** Освітня програма; норму кредитів налаштовує адміністратор (FR-23). */
+export class EducationalProgram {
+  id!: number;
+  title!: string;
+  creditNorm!: number;
+  catalogs!: DisciplineCatalog[];
+  /** @inverse 1 */
+  students!: Student[];
+  /** @inverse * */
+  electives!: ElectiveDiscipline[];
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/DisciplineCatalog.ts ===
+
+```typescript
+import type { EducationalProgram } from './EducationalProgram.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+import type { SelectionPeriod } from './SelectionPeriod.ts';
+
+export type CatalogStatus = 'draft' | 'approved' | 'published' | 'archived';
+
+/** Каталог вибіркових дисциплін на навчальний рік (FR-01-FR-04, FR-21). */
+export class DisciplineCatalog {
+  id!: number;
+  academicYear!: string;
+  status!: CatalogStatus;
+  program!: EducationalProgram;
+  /** @composition @inverse 1 */
+  electives!: ElectiveDiscipline[];
+  /** @inverse 1 */
+  selectionPeriod!: SelectionPeriod;
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/ElectiveDiscipline.ts ===
+
+```typescript
+import { Discipline } from './Discipline.ts';
+import type { Teacher } from './Teacher.ts';
+import type { StudyGroup } from './StudyGroup.ts';
+import type { Enrollment } from './Enrollment.ts';
+import type { EducationalProgram } from './EducationalProgram.ts';
+import type { DisciplineCatalog } from './DisciplineCatalog.ts';
+
+export type ElectiveStatus = 'offered' | 'confirmed' | 'cancelled';
+
+/** Вибіркова дисципліна каталогу (FR-02). */
+export class ElectiveDiscipline extends Discipline {
+  description!: string;
+  minStudents!: number;
+  maxStudents!: number;
+  year!: number;
+  status!: ElectiveStatus;
+  teacher!: Teacher;
+  /** @inverse 1 */
+  groups!: StudyGroup[];
+  enrollments!: Enrollment[];
+  /** @inverse * */
+  programs!: EducationalProgram[];
+  /** @inverse 1 */
+  catalog!: DisciplineCatalog;
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/SelectionPeriod.ts ===
+
+```typescript
+import type { DisciplineCatalog } from './DisciplineCatalog.ts';
+
+/** Період вибору, який встановлює деканат (FR-10). */
+export class SelectionPeriod {
+  id!: number;
+  startDate!: Date;
+  endDate!: Date;
+  /** @inverse 1 */
+  catalog!: DisciplineCatalog;
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/StudyGroup.ts ===
+
+```typescript
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+import type { Enrollment } from './Enrollment.ts';
+
+/** Академічна група вибіркової дисципліни (FR-18). */
+export class StudyGroup {
+  id!: number;
+  number!: string;
+  /** @inverse 1 */
+  elective!: ElectiveDiscipline;
+  enrollments!: Enrollment[];
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/AuditRecord.ts ===
+
+```typescript
+import type { User } from './User.ts';
+
+/** Запис журналу змін (NFR-04). */
+export class AuditRecord {
+  id!: number;
+  time!: Date;
+  action!: string;
+  entity!: string;
+  /** @inverse 1 */
+  user!: User;
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/Notification.ts ===
+
+```typescript
+import type { Student } from './Student.ts';
+
+export type NotificationType = 'reminder' | 'cancellation' | 'reselection';
+
+/** Повідомлення студенту (FR-12, FR-15). */
+export class Notification {
+  id!: number;
+  type!: NotificationType;
+  text!: string;
+  sentAt!: Date;
+  /** @inverse 1 */
+  student!: Student;
+}
+```
+
+\=== END ===
+
+\=== FILE: packages/domain/src/IndividualStudyPlan.ts ===
+
+```typescript
+import type { Student } from './Student.ts';
+import type { Discipline } from './Discipline.ts';
+
+export type PlanStatus = 'formed' | 'signed' | 'approved';
+
+/** Індивідуальний навчальний план (FR-16, FR-17, FR-24). */
+export class IndividualStudyPlan {
+  id!: number;
+  academicYear!: string;
+  status!: PlanStatus;
+  signedAt!: Date | null;
+  signatureId!: string | null;
+  approvedAt!: Date | null;
+  student!: Student;
+  disciplines!: Discipline[];
+}
+```
+
+\=== END ===
+
+**Примітка:** моделі `model/domain.puml` і `model/workspace.dsl`, а також інші файли проєкту залишені без змін. Зміни обмежені вісьмома файлами доменної моделі.

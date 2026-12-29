@@ -17,7 +17,17 @@ import { loadCases, type CaseMeta } from './build-runs.ts';
 import type { SqlReport } from './check-sql.ts';
 import { isMain } from './facts.ts';
 
-export interface Parsed { files: { path: string | null; content: string }[]; deletes: string[]; ok: boolean; mode: 'markers' | 'fallback' | 'none' }
+/**
+ * Відновлення вмісту файлу, який чат віддав під час копіювання як екранований Markdown (ChatGPT, файл без обгортки ```):
+ * «\» наприкінці рядка – розрив рядка, «&#x20;» – початковий пробіл, «\*» – звичайний символ. Перетворення однозначне;
+ * вміст без цих ознак повертається без змін.
+ */
+export function unescapeMarkdown(body: string[], markerLine = ''): string[] {
+  if (!markerLine.endsWith('\\') && !(body.some((l) => l.includes('&#x20;')) && body.some((l) => l.endsWith('\\')))) return body;
+  return body.map((l) => l.replace(/\\$/, '').replaceAll('&#x20;', ' ').replace(/\\([!-/:-@[-`{-~])/g, '$1'));
+}
+
+export interface Parsed { files: { path: string | null; content: string }[]; deletes: string[]; ok: boolean; mode: 'markers' | 'fallback' | 'none'; /** Скільки файлів відновлено з екранованого Markdown (див. unescapeMarkdown). */ unescaped: number }
 
 /**
  * Розбір блоків «=== FILE: шлях === … === END ===» і «=== DELETE: шлях ===»; обгортки ``` усередині блоку відкидаються.
@@ -26,11 +36,12 @@ export interface Parsed { files: { path: string | null; content: string }[]; del
  */
 export function parseResponse(text: string): Parsed {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  // позначка з урахуванням змін під час копіювання з чату: «\===», «**», «>», «`»
-  const marker = (l: string) => /^[\s>*`\\]*=== *(FILE|DELETE|END)(?: *: *`?([^\s`\\]+?)`?)? *\\?=== *[`*]*\s*$/.exec(l);
+  // позначка з урахуванням змін під час копіювання з чату: «\===», «===\», «**», «>», «`»
+  const marker = (l: string) => /^[\s>*`\\]*=== *(FILE|DELETE|END)(?: *: *`?([^\s`\\]+?)`?)? *\\?=== *[`*\\]*\s*$/.exec(l);
   const fence = (l: string) => /^\s*```/.test(l);
   const files: Parsed['files'] = [];
   const deletes: string[] = [];
+  let unescaped = 0;
   const clean = (p: string) => p.replace(/^\.?\//, '');
   for (let i = 0; i < lines.length; i++) {
     const m = marker(lines[i]);
@@ -45,16 +56,19 @@ export function parseResponse(text: string): Parsed {
     } else {
       for (; j < lines.length && !marker(lines[j]); j++) body.push(lines[j]);
       while (body.length && body[body.length - 1].trim() === '') body.pop();
+      const restored = unescapeMarkdown(body, lines[i]);
+      if (restored !== body) unescaped++;
+      body.splice(0, body.length, ...restored);
     }
     files.push({ path: clean(m[2]), content: body.join('\n') + '\n' });
     i = j;
   }
   const t = lines.join('\n');
-  if (files.length || deletes.length) return { files, deletes, ok: true, mode: 'markers' };
-  if (/##\s*\**ЗМІНИ/.test(t) && !/```/.test(t)) return { files, deletes, ok: true, mode: 'markers' };
+  if (files.length || deletes.length) return { files, deletes, ok: true, mode: 'markers', unescaped };
+  if (/##\s*\**ЗМІНИ/.test(t) && !/```/.test(t)) return { files, deletes, ok: true, mode: 'markers', unescaped };
   const blocks = [...t.matchAll(/^```[^\n]*\n([\s\S]*?)\n```\s*$/gm)].map((x) => x[1]);
   for (const blk of blocks.length ? blocks : [t]) files.push({ path: null, content: blk.replace(/\n*$/, '') + '\n' });
-  return { files, deletes, ok: files.length > 0, mode: files.length ? 'fallback' : 'none' };
+  return { files, deletes, ok: files.length > 0, mode: files.length ? 'fallback' : 'none', unescaped };
 }
 
 /** Шлях файлу за вмістом (резервний режим): моделі – за синтаксисом, код – за першим експортованим класом. */
@@ -78,7 +92,7 @@ function run(cmd: string, args: string[], cwd: string, env: Record<string, strin
 
 export interface RunResult {
   model: string; case: string; approach: string; changed: string; level: string;
-  parsed: boolean; parseMode: string; filesWritten: number; ignoredWrites: number; expected: number; resolved: number; unresolved: number;
+  parsed: boolean; parseMode: string; unescaped: number; filesWritten: number; ignoredWrites: number; expected: number; resolved: number; unresolved: number;
   introduced: number; exact: boolean; valid: boolean | null; residual: string;
   /** Лише для відповідей, що змінюють код: чи мають маршрут усі HTTP-виклики між контейнерами (null – не застосовно або не визначено). */
   routesOk: boolean | null; brokenCalls: string; unresolvedCalls: number;
@@ -139,7 +153,7 @@ export function scoreOne(root: string, c: CaseMeta & { expected: Discrepancy[] }
     const exact = residual.length === 0;
     const working = c.update === 'code' && c.level !== 'Neutral' ? exact && valid === true && routesOk !== false && sqlOk !== false : null;
     return {
-      model, case: c.id, approach, changed: c.changed, level: c.level, parsed: p.ok, parseMode: p.mode, filesWritten: written, ignoredWrites: ignored,
+      model, case: c.id, approach, changed: c.changed, level: c.level, parsed: p.ok, parseMode: p.mode, unescaped: p.unescaped, filesWritten: written, ignoredWrites: ignored,
       expected: exp.size, resolved, unresolved: exp.size - resolved, introduced, exact, valid,
       residual: residual.map(keyOf).join(' / '), routesOk, brokenCalls, unresolvedCalls, sqlOk, brokenSql, unresolvedSql, working,
     };

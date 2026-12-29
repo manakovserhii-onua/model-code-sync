@@ -1,0 +1,190 @@
+## **ЗМІНИ**
+
+- компонент — `RoleRegistry`: перенесено з `gateway` до `catalog-service` відповідно до моделі.
+- залежність компонентів — `gateway/RoleRegistry → db [SQL]`: перенесено разом із `RoleRegistry` до `catalog-service`.
+- залежність компонентів — `catalog-service/CatalogController → catalog-service/RoleRegistry`: додано використання реєстру ролей контролером.
+- залежність компонентів — `catalog-service/RoleRegistry → db [SQL]`: реалізовано в новому розташуванні компонента.
+- залежність компонентів — `gateway/AuthMiddleware → catalog-service [HTTP/JSON]`: замість локального доступу до реєстру ролей використано HTTP-запит до `catalog-service`.
+
+## **ФАЙЛИ**
+
+\=== FILE: gateway/src/AuthMiddleware.ts ===\
+import { callJson, env, HttpError } from '@mcs/platform';\
+import type { IncomingHttpHeaders } from 'node:http';\
+\
+export interface Principal { id: number; login: string; role: string }\
+\
+/\*\* Автентифікація за корпоративним обліковим записом університету (UC04, FR-05): перевірка токена в сервісі ідентифікації. \*/\
+export class AuthMiddleware {\
+&#x20; private idpUrl = env('EXT_IDP_URL', 'https\://sso.university.local/');\
+&#x20; private catalogServiceUrl = env('CATALOG_SERVICE_URL');\
+&#x20; constructor() {}\
+\
+&#x20; async authenticate(headers: IncomingHttpHeaders): Promise\<Principal> {\
+&#x20;   const auth = headers.authorization;\
+&#x20;   if (!auth?.startsWith('Bearer ')) throw new HttpError(401, 'missing bearer token');\
+&#x20;   const info = await callJson<{ active: boolean; sub: number; preferred_username: string }>(\
+&#x20;     this.idpUrl, 'oauth2/introspect', { method: 'POST', body: { token: auth.slice(7) } });\
+&#x20;   if (!info.active) throw new HttpError(401, 'token is not active');\
+&#x20;   const login = info.preferred_username;\
+&#x20;   const result = await callJson<{ role?: string }>(\
+&#x20;     this.catalogServiceUrl, \`roles/${encodeURIComponent(login)}\`);\
+&#x20;   if (!result.role) throw new HttpError(403, 'no role assigned');\
+&#x20;   return { id: info.sub, login, role: result.role };\
+&#x20; }\
+}\
+\=== END ===
+
+\=== FILE: gateway/src/main.ts ===\
+import { createServer } from 'node:http';\
+import { callJson, env, send, HttpError } from '@mcs/platform';\
+import { AuthMiddleware } from './AuthMiddleware.ts';\
+import { ApiRouter } from './ApiRouter.ts';\
+import { AuditLogger } from './AuditLogger.ts';\
+\
+const auth = new AuthMiddleware();\
+const router = new ApiRouter();\
+const audit = new AuditLogger();\
+\
+createServer(async (req, res) => {\
+&#x20; try {\
+&#x20;   const user = await auth.authenticate(req.headers);\
+&#x20;   const chunks: Buffer[] = [];\
+&#x20;   for await (const c of req) chunks.push(c as Buffer);\
+&#x20;   const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;\
+&#x20;   const path = new URL(req.url ?? '/', 'http\://gateway').pathname;\
+&#x20;   if (req.method === 'PUT' && path.startsWith('/api/admin/roles/')) {\
+&#x20;     if (user.role !== 'admin') throw new HttpError(403, 'forbidden');\
+&#x20;     await callJson(\
+&#x20;       env('CATALOG_SERVICE_URL'),\
+&#x20;       \`roles/${encodeURIComponent(decodeURIComponent(path.split('/').pop()!))}\`,\
+&#x20;       { method: 'PUT', body: JSON.parse(body ?? '{}') });\
+&#x20;     return send(res, 200, { ok: true });\
+&#x20;   }\
+&#x20;   const target = router.resolve(path + (req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''));\
+&#x20;   if (!target) throw new HttpError(404, 'unknown API route');\
+&#x20;   const r = await router.forward(target, req.method ?? 'GET', body, user);\
+&#x20;   if (AuditLogger.isChange(req.method ?? 'GET') && r.status < 400) await audit.record(user.id, req.method!, path);\
+&#x20;   res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8' }).end(r.body);\
+&#x20; } catch (e) {\
+&#x20;   send(res, e instanceof HttpError ? e.status : 502, { error: (e as Error).message });\
+&#x20; }\
+}).listen(Number(env('PORT', '8080')));\
+\=== END ===
+
+\=== FILE: services/catalog-service/src/RoleRegistry.ts ===\
+import { HttpError, type Db } from '@mcs/platform';\
+import type { UserRole } from '@mcs/domain';\
+\
+const ROLES: UserRole[] = ['student', 'guarantor', 'academicOffice', 'deanOffice', 'dean', 'teacher', 'admin'];\
+\
+/\*\* Керування ролями користувачів адміністратором (UC19, FR-22). \*/\
+export class RoleRegistry {\
+&#x20; private db: Db;\
+&#x20; constructor(db: Db) { this.db = db; }\
+\
+&#x20; async roleOf(login: string): Promise\<string | undefined> {\
+&#x20;   return (await this.db.query<{ role: string }>('SELECT role FROM app_user WHERE login = $1', [login]))[0]?.role;\
+&#x20; }\
+\
+&#x20; async assign(login: string, role: string): Promise\<void> {\
+&#x20;   if (!ROLES.includes(role as UserRole)) throw new HttpError(400, \`unknown role ${role}\`);\
+&#x20;   await this.db.query('UPDATE app_user SET role = $2 WHERE login = $1', [login, role]);\
+&#x20; }\
+}\
+\=== END ===
+
+\=== FILE: services/catalog-service/src/CatalogController.ts ===\
+import { Router, HttpError, type Request } from '@mcs/platform';\
+import type { CatalogService } from './CatalogService.ts';\
+import type { RoleRegistry } from './RoleRegistry.ts';\
+\
+function role(req: Request, ...allowed: string[]) {\
+&#x20; if (!req.user || !allowed.includes(req.user.role)) throw new HttpError(403, 'forbidden');\
+}\
+\
+export class CatalogController {\
+&#x20; private service: CatalogService;\
+&#x20; private roles: RoleRegistry;\
+&#x20; constructor(service: CatalogService, roles: RoleRegistry) {\
+&#x20;   this.service = service;\
+&#x20;   this.roles = roles;\
+&#x20; }\
+\
+&#x20; routes(): Router {\
+&#x20;   const s = this.service;\
+&#x20;   const roles = this.roles;\
+&#x20;   return new Router()\
+&#x20;     .on('GET', '/roles/:login', async (r) => ({ role: await roles.roleOf(r.params.login) }))\
+&#x20;     .on('PUT', '/roles/:login', async (r) => {\
+&#x20;       await roles.assign(r.params.login, (r.body as { role: string }).role);\
+&#x20;       return { ok: true };\
+&#x20;     })\
+&#x20;     .on('POST', '/catalogs', (r) => { role(r, 'guarantor'); const b = r.body as { programId: number; academicYear: string }; return s.createCatalog(b.programId, b.academicYear); })\
+&#x20;     .on('POST', '/catalogs/:id/electives', (r) => { role(r, 'guarantor'); return s.addElective(Number(r.params.id), r.body as never); })\
+&#x20;     .on('POST', '/catalogs/:id/approve', (r) => { role(r, 'academicOffice'); return s.approve(Number(r.params.id)); })\
+&#x20;     .on('POST', '/catalogs/:id/publish', (r) => { role(r, 'guarantor', 'academicOffice'); return s.publish(Number(r.params.id)); })\
+&#x20;     .on('POST', '/catalogs/:id/copy-from/:from', (r) => { role(r, 'guarantor'); return s.archiveAndCopy(Number(r.params.from), Number(r.params.id)); })\
+&#x20;     .on('PUT', '/catalogs/:id/period', (r) => { role(r, 'deanOffice'); const b = r.body as { startDate: string; endDate: string }; return s.setPeriod(Number(r.params.id), b.startDate, b.endDate); })\
+&#x20;     .on('GET', '/programs/:programId/catalogs/:year/published', (r) => s.publishedCatalog(Number(r.params.programId), r.params.year))\
+&#x20;     .on('GET', '/periods/active', () => s.activePeriods())\
+&#x20;     .on('PUT', '/programs/:programId/credit-norm', (r) => { role(r, 'admin'); return s.setCreditNorm(Number(r.params.programId), (r.body as { creditNorm: number }).creditNorm); });\
+&#x20; }\
+}\
+\=== END ===
+
+\=== FILE: services/catalog-service/src/main.ts ===\
+import { serve, createPgDb, env } from '@mcs/platform';\
+import { CatalogRepository } from './CatalogRepository.ts';\
+import { CatalogService } from './CatalogService.ts';\
+import { CatalogController } from './CatalogController.ts';\
+import { RoleRegistry } from './RoleRegistry.ts';\
+\
+const db = createPgDb(env('DATABASE_URL'));\
+const controller = new CatalogController(\
+&#x20; new CatalogService(new CatalogRepository(db)),\
+&#x20; new RoleRegistry(db));\
+serve(controller.routes(), Number(env('PORT', '8081')));\
+\=== END ===
+
+\=== DELETE: gateway/src/RoleRegistry.ts ===
+
+\=== FILE: gateway/src/main.ts ===\
+import { createServer } from 'node:http';\
+import { createPgDb, callJson, env, send, HttpError } from '@mcs/platform';\
+import { AuthMiddleware } from './AuthMiddleware.ts';\
+import { ApiRouter } from './ApiRouter.ts';\
+import { AuditLogger } from './AuditLogger.ts';\
+\
+const db = createPgDb(env('DATABASE_URL'));\
+const auth = new AuthMiddleware();\
+const router = new ApiRouter();\
+const audit = new AuditLogger(db);\
+\
+createServer(async (req, res) => {\
+&#x20; try {\
+&#x20;   const user = await auth.authenticate(req.headers);\
+&#x20;   const chunks: Buffer[] = [];\
+&#x20;   for await (const c of req) chunks.push(c as Buffer);\
+&#x20;   const body = chunks.length ? Buffer.concat(chunks).toString('utf8') : undefined;\
+&#x20;   const path = new URL(req.url ?? '/', 'http\://gateway').pathname;\
+&#x20;   if (req.method === 'PUT' && path.startsWith('/api/admin/roles/')) {\
+&#x20;     if (user.role !== 'admin') throw new HttpError(403, 'forbidden');\
+&#x20;     await callJson(\
+&#x20;       env('CATALOG_SERVICE_URL'),\
+&#x20;       \`roles/${encodeURIComponent(decodeURIComponent(path.split('/').pop()!))}\`,\
+&#x20;       { method: 'PUT', body: JSON.parse(body ?? '{}') });\
+&#x20;     return send(res, 200, { ok: true });\
+&#x20;   }\
+&#x20;   const target = router.resolve(path + (req.url?.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''));\
+&#x20;   if (!target) throw new HttpError(404, 'unknown API route');\
+&#x20;   const r = await router.forward(target, req.method ?? 'GET', body, user);\
+&#x20;   if (AuditLogger.isChange(req.method ?? 'GET') && r.status < 400) await audit.record(user.id, req.method!, path);\
+&#x20;   res.writeHead(r.status, { 'content-type': 'application/json; charset=utf-8' }).end(r.body);\
+&#x20; } catch (e) {\
+&#x20;   send(res, e instanceof HttpError ? e.status : 502, { error: (e as Error).message });\
+&#x20; }\
+}).listen(Number(env('PORT', '8080')));\
+\=== END ===
+
+**Примітка:** моделі не змінювалися. Файли `model/domain.puml` і `model/workspace.dsl` залишаються еталонними. Код приведено до їхньої структури; запуск компілятора TypeScript і тестів у цьому середовищі не виконувався.
