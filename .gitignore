@@ -1,6 +1,7 @@
 node_modules/
 facts/
 runs/runner_*.html
+runs/repeats/*.html
 responses/_oracle/
 responses/_empty/
 results/runs__*.csv

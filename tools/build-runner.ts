@@ -20,6 +20,9 @@ const SEND_TEXT = `<li><button class="primary" id="copy">Скопіювати з
  * застосунок Gemini на безкоштовному тарифі не дає зафіксувати модель, а Google AI Studio – скопіювати вихідний текст відповіді.
  */
 export const SERVICE: Record<string, { modelField?: string; storage?: string; open?: string; copy?: string; copyHint?: string; send?: string }> = {
+  ChatGPT: {
+    open: 'Відкрийте <b>новий чат</b> на <a href="https://chatgpt.com/" target="_blank" rel="noopener">chatgpt.com</a>, натисніть <b>Temporary</b> угорі й до першого повідомлення виберіть <b>Unpersonalized</b>. Модель – ChatGPT-6; пошук, Canvas та інші режими вимкнено.',
+  },
   Claude: {
     modelField: 'Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)', storage: 'Claude-sonnet-5-6',
     open: 'Відкрийте <b>новий інкогніто-чат</b> на <a href="https://claude.ai/new" target="_blank" rel="noopener">claude.ai</a> (значок привида вгорі праворуч, <b>поза проєктами</b>). Перевірте: модель <b>Sonnet 5.6</b>, рівень (Effort) <b>Medium / «Середній»</b>, пошук в інтернеті вимкнено.',
@@ -44,7 +47,7 @@ const PAGE = String.raw`<!DOCTYPE html>
  table{border-collapse:collapse;width:100%;font-size:13px} td,th{border:1px solid #ddd;padding:3px 6px;text-align:left} th{background:#fff}
  input[type=text]{font:inherit;padding:4px 6px;width:260px}
 </style></head><body>
-<h1>Стаття N5 – прогони моделі __VERSION__</h1>
+<h1>Стаття N5 – __TITLE__</h1>
 <div class="muted">Усе зберігається в цьому браузері автоматично. Відкривайте сторінку в тому самому браузері; не очищайте його дані до надсилання результатів.</div>
 <div class="box">Модель, яку показує інтерфейс чату: <input type="text" id="model"> <span class="muted">(змініть, якщо назва в інтерфейсі інша)</span>
 <div style="margin-top:8px"><progress id="prog" max="1" value="0"></progress> <span id="progText"></span></div></div>
@@ -75,7 +78,7 @@ const KEY = 'n5-runs-' + (D.storage || D.model);
 const S = JSON.parse(localStorage.getItem(KEY) || '{"answers":{},"model":""}');
 const $ = (id) => document.getElementById(id);
 $('model').value = S.model || D.modelField || D.version;
-for (const r of D.seed || []) { const k = r.case + '_' + r.approach; if (!S.answers[k]) S.answers[k] = r; }
+for (const r of D.seed || []) { const k = r.case + '_' + r.approach + (r.repeat ? '_r' + r.repeat : ''); if (!S.answers[k]) S.answers[k] = r; }
 const save = () => localStorage.setItem(KEY, JSON.stringify(S));
 $('model').oninput = () => { S.model = $('model').value; save(); };
 /* Скопійовано показ, а не вихідний текст: у файлі немає жодного відступу, навіть після «{», або зламано коментарі. */
@@ -113,7 +116,7 @@ function render() {
   $('runBox').style.display = cur < n ? '' : 'none'; $('doneBox').style.display = done === n ? '' : 'none';
   if (cur < n) {
     const r = D.order[cur], a = S.answers[r.key];
-    $('title').textContent = 'Прогін ' + (cur + 1) + ' з ' + n + ': випадок ' + r.case + ', підхід ' + (r.approach === 'baseline' ? 'baseline (базовий)' : 'pipeline (конвеєр)');
+    $('title').textContent = 'Прогін ' + (cur + 1) + ' з ' + n + ': випадок ' + r.case + ', підхід ' + (r.approach === 'baseline' ? 'baseline (базовий)' : 'pipeline (конвеєр)') + (r.repeat ? ', запуск ' + r.repeat : '');
     $('answer').value = a ? a.text : ''; $('cont').checked = a ? a.continued : false; $('note').value = a ? a.note : '';
     $('downgrade').checked = a ? !!a.downgrade : false; $('attachedBox').checked = a ? !!a.attached : !!D.allFiles;
     $('fileMode').style.display = asFile(r) ? '' : 'none';
@@ -122,7 +125,7 @@ function render() {
   const tb = document.querySelector('#log tbody'); tb.innerHTML = '';
   D.order.forEach((r, i) => { const a = S.answers[r.key]; if (!a) return;
     const tr = document.createElement('tr');
-    [i + 1, r.case, r.approach + (a.attached ? ' (файл)' : ''), a.savedAt.replace('T', ' ').slice(0, 16), a.model, a.continued ? 'так' : '', (a.downgrade ? 'ПОВТОРИТИ: ліміт/інша модель. ' : '') + (bad(a) ? 'СКОПІЮВАТИ ЗНОВУ: втрачено відступи. ' : '') + (cut(a) ? 'ОБІРВАНО: дописати після «продовжуй». ' : '') + a.note].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+    [i + 1, r.case, r.approach + (r.repeat ? ', запуск ' + r.repeat : '') + (a.attached ? ' (файл)' : ''), a.savedAt.replace('T', ' ').slice(0, 16), a.model, a.continued ? 'так' : '', (a.downgrade ? 'ПОВТОРИТИ: ліміт/інша модель. ' : '') + (bad(a) ? 'СКОПІЮВАТИ ЗНОВУ: втрачено відступи. ' : '') + (cut(a) ? 'ОБІРВАНО: дописати після «продовжуй». ' : '') + a.note].forEach((v) => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
     tr.onclick = () => { cur = i; render(); scrollTo(0, 0); }; tb.append(tr); });
 }
 $('answer').oninput = () => { $('check').innerHTML = check($('answer').value)[0]; };
@@ -135,7 +138,8 @@ $('copy').onclick = async () => {
 $('dl').onclick = () => {
   const r = D.order[cur];
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([D.prompts[r.key]], { type: 'text/plain;charset=utf-8' }));
-  a.download = r.key + '.txt'; a.click();
+  a.download = r.case + '_' + r.approach + '.txt'; a.click();
+  $('attachedBox').checked = true;
 };
 $('save').onclick = () => {
   const t = $('answer').value;
@@ -147,7 +151,7 @@ $('save').onclick = () => {
   if (short && !confirm('Схоже, відповідь обірвана. Поверніться в той самий чат, напишіть «продовжуй» і додайте решту.\n\nНатисніть «OK», лише якщо модель справді закінчила відповідь саме так.')) return;
   const r = D.order[cur];
   if ($('downgrade').checked && !confirm('Відповідь отримано не від основної моделі або після попередження про ліміт. Такий прогін доведеться повторити пізніше. Зберегти з позначкою?')) return;
-  S.answers[r.key] = { case: r.case, approach: r.approach, n: cur + 1, text: t, continued: $('cont').checked, note: $('note').value,
+  S.answers[r.key] = { case: r.case, approach: r.approach, repeat: r.repeat, n: cur + 1, text: t, continued: $('cont').checked, note: $('note').value,
     downgrade: $('downgrade').checked, formatConfirmed: lost, cutConfirmed: short, attached: $('attachedBox').checked, model: $('model').value, savedAt: new Date().toISOString() };
   S.model = $('model').value; save();
   cur = firstOpen();
@@ -163,25 +167,33 @@ $('skipBack').onclick = () => { if (cur > 0) { cur--; render(); } };
 $('export').onclick = () => {
   const out = { article: 'N5', model: D.model, version: D.version, exportedAt: new Date().toISOString(), runs: D.order.map((r) => S.answers[r.key]).filter(Boolean) };
   const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'N5_відповіді_' + D.model + '.json'; a.click();
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (D.exportName || 'N5_відповіді_' + D.model) + '.json'; a.click();
 };
 render();
 </script></body></html>`;
 
-export function buildRunner(root: string, model: string): string {
-  const order = readFileSync(join(root, 'runs', 'order', `${model}.csv`), 'utf8').replace(/^\uFEFF/, '').trim().split('\n').slice(1)
-    .map((l) => l.split(';')).map(([, c, a]) => ({ key: `${c}_${a}`, case: c, approach: a }));
+export interface OrderItem { key: string; case: string; approach: string; repeat?: number }
+export interface PageOptions { order: OrderItem[]; seed?: unknown[]; storage?: string; title?: string; exportName?: string }
+
+export function renderPage(root: string, model: string, o: PageOptions): string {
   const prompts: Record<string, string> = {};
-  for (const r of order) prompts[r.key] = readFileSync(join(root, 'runs', `${r.key}.txt`), 'utf8');
+  for (const r of o.order) prompts[r.key] = readFileSync(join(root, 'runs', `${r.case}_${r.approach}.txt`), 'utf8');
   const service = SERVICE[model];
-  // прогони, уже виконані до створення сторінки (runs/seed_<Модель>.json, формат як у файлу результатів)
-  const seedFile = join(root, 'runs', `seed_${model}.json`);
-  const seed = existsSync(seedFile) ? (JSON.parse(readFileSync(seedFile, 'utf8')) as { runs: unknown[] }).runs : [];
-  const data = JSON.stringify({ model, version: MODELS[model], storage: service?.storage, modelField: service?.modelField, allFiles: !!service?.send, seed, fileBaseline: FILE_BASELINE.has(model), order, prompts }).replace(/</g, '\\u003c');
+  const data = JSON.stringify({ model, version: MODELS[model], storage: o.storage ?? service?.storage, modelField: service?.modelField, allFiles: !!service?.send, seed: o.seed ?? [], fileBaseline: FILE_BASELINE.has(model), exportName: o.exportName, order: o.order, prompts }).replace(/</g, '\\u003c');
   return PAGE.replace('__COPY__', () => service?.copy ?? 'Скопіюйте <b>всю</b> відповідь кнопкою копіювання під відповіддю (не «Copy code» у блоці коду) і вставте сюди.')
     .replace('__SEND__', () => service?.send ?? SEND_TEXT)
     .replace('__COPYHINT__', () => service?.copyHint ?? 'Скопіюйте кнопкою копіювання під відповіддю, а не виділенням мишею.')
-    .replace('__OPEN__', () => service?.open ?? `Відкрийте <b>новий чат</b> у ${model}.`).replaceAll('__MODEL__', model).replaceAll('__VERSION__', MODELS[model]).replace('__DATA__', () => data);
+    .replace('__OPEN__', () => service?.open ?? `Відкрийте <b>новий чат</b> у ${model}.`)
+    .replace('__TITLE__', () => o.title ?? `прогони моделі ${MODELS[model]}`).replaceAll('__MODEL__', model).replaceAll('__VERSION__', MODELS[model]).replace('__DATA__', () => data);
+}
+
+export function buildRunner(root: string, model: string, options: Partial<PageOptions> = {}): string {
+  const order = readFileSync(join(root, 'runs', 'order', `${model}.csv`), 'utf8').replace(/^\uFEFF/, '').trim().split('\n').slice(1)
+    .map((l) => l.split(';')).map(([, c, a]) => ({ key: `${c}_${a}`, case: c, approach: a }));
+  // прогони, уже виконані до створення сторінки (runs/seed_<Модель>.json, формат як у файлу результатів)
+  const seedFile = join(root, 'runs', `seed_${model}.json`);
+  const seed = existsSync(seedFile) ? (JSON.parse(readFileSync(seedFile, 'utf8')) as { runs: unknown[] }).runs : [];
+  return renderPage(root, model, { order, seed, ...options });
 }
 
 if (isMain(import.meta.url)) {

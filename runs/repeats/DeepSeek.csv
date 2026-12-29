@@ -1,0 +1,17 @@
+﻿n;case;approach;repeat
+1;C03;baseline;2
+2;C03;pipeline;2
+3;P04;pipeline;2
+4;P04;baseline;2
+5;S03;baseline;2
+6;S03;pipeline;2
+7;K12;pipeline;2
+8;K12;baseline;2
+9;P04;pipeline;3
+10;P04;baseline;3
+11;K12;baseline;3
+12;K12;pipeline;3
+13;S03;pipeline;3
+14;S03;baseline;3
+15;C03;baseline;3
+16;C03;pipeline;3
