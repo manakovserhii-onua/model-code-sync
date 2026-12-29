@@ -1,0 +1,214 @@
+## ЗМІНИ
+- компонент: ReminderScheduler (notification-service), вилучено залежність від контейнера catalog-service (на рівні контейнерів зникає notification-service → catalog-service); активні періоди й студентів без вибору тепер читають із selection-service, який отримує періоди через наявний CatalogClient
+
+## ФАЙЛИ
+=== FILE: services/notification-service/src/ReminderScheduler.ts ===
+import { callJson, env } from '@mcs/platform';
+import type { NotificationService } from './NotificationService.ts';
+
+export const REMINDER_DAYS_BEFORE_END = 3;
+const DAY = 86_400_000;
+
+/** Щоденна перевірка: за три дні до завершення періоду вибору – нагадування студентам без вибору (UC12). */
+export class ReminderScheduler {
+  private selectionUrl = env('SELECTION_URL', 'http://selection-service:8082');
+  private service: NotificationService;
+  constructor(service: NotificationService) { this.service = service; }
+
+  static isReminderDay(endDate: Date, now: Date): boolean {
+    const days = Math.floor((Date.UTC(endDate.getUTCFullYear(), endDate.getUTCMonth(), endDate.getUTCDate()) -
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / DAY);
+    return days === REMINDER_DAYS_BEFORE_END;
+  }
+
+  async tick(now = new Date()): Promise<number> {
+    let sent = 0;
+    const periods = await callJson<{ program_id: number; academic_year: string; end_date: string }[]>(this.selectionUrl, '/selection/periods/active');
+    for (const p of periods) {
+      if (!ReminderScheduler.isReminderDay(new Date(p.end_date), now)) continue;
+      for (const course of [1, 2, 3, 4]) {
+        const students = await callJson<{ id: number }[]>(this.selectionUrl, `/selection/programs/${p.program_id}/without-choice?course=${course}`);
+        sent += await this.service.reminder(students.map((s) => s.id), p.end_date, new Date(now.getTime() - DAY).toISOString());
+      }
+    }
+    return sent;
+  }
+
+  start(): void {
+    setInterval(() => { this.tick().catch((e) => console.error('reminder tick failed:', e)); }, DAY / 24);
+  }
+}
+=== END ===
+=== FILE: services/selection-service/src/CatalogClient.ts ===
+import { callJson, env } from '@mcs/platform';
+
+export interface PublishedElective {
+  id: number; title: string; ects_credits: number; semester: number; year: number; status: string;
+  min_students: number; max_students: number;
+}
+export interface PublishedCatalog {
+  catalog: { id: number; academic_year: string };
+  electives: PublishedElective[];
+  period?: { start_date: string; end_date: string };
+  creditNorm?: number;
+}
+export interface ActivePeriod { program_id: number; academic_year: string; end_date: string }
+
+/** Читає опубліковані каталоги з catalog-service. */
+export class CatalogClient {
+  private baseUrl = env('CATALOG_URL', 'http://catalog-service:8081');
+
+  published(programId: number, academicYear: string): Promise<PublishedCatalog> {
+    return callJson(this.baseUrl, `/programs/${programId}/catalogs/${academicYear}/published`);
+  }
+
+  activePeriods(): Promise<ActivePeriod[]> {
+    return callJson(this.baseUrl, '/periods/active');
+  }
+}
+=== END ===
+=== FILE: services/selection-service/src/StatisticsService.ts ===
+import type { SelectionRepository } from './SelectionRepository.ts';
+import type { CatalogClient } from './CatalogClient.ts';
+
+/** Статистика вибору для деканату (UC11, FR-14) і списки груп для викладача (UC16, FR-18). */
+export class StatisticsService {
+  private repo: SelectionRepository;
+  private catalogs: CatalogClient;
+  constructor(repo: SelectionRepository, catalogs: CatalogClient) { this.repo = repo; this.catalogs = catalogs; }
+
+  async summary(programId: number, academicYear: string, year: number) {
+    const pub = await this.catalogs.published(programId, academicYear);
+    const rows = await this.repo.enrollmentsOfCatalog(pub.catalog.id);
+    const counts = pub.electives.map((e) => ({ electiveId: e.id, title: e.title,
+      students: rows.filter((r) => r.elective_id === e.id && r.status !== 'cancelled').length }));
+    const withoutChoice = await this.repo.studentsWithoutChoice(programId, year);
+    return { counts, withoutChoice: withoutChoice.map((s) => s.id) };
+  }
+
+  activePeriods() {
+    return this.catalogs.activePeriods();
+  }
+
+  studentsWithoutChoice(programId: number, year: number) {
+    return this.repo.studentsWithoutChoice(programId, year);
+  }
+
+  groupLists(teacherId: number) {
+    return this.repo.groupLists(teacherId);
+  }
+}
+=== END ===
+=== FILE: services/selection-service/src/SelectionController.ts ===
+import { Router, HttpError, type Request } from '@mcs/platform';
+import type { SelectionService } from './SelectionService.ts';
+import type { StatisticsService } from './StatisticsService.ts';
+
+function me(req: Request, role: string): number {
+  if (!req.user || req.user.role !== role) throw new HttpError(403, 'forbidden');
+  return req.user.id;
+}
+
+export class SelectionController {
+  private selection: SelectionService;
+  private statistics: StatisticsService;
+  constructor(selection: SelectionService, statistics: StatisticsService) { this.selection = selection; this.statistics = statistics; }
+
+  routes(): Router {
+    const s = this.selection, st = this.statistics;
+    type Choice = { academicYear: string; electiveIds: number[] };
+    return new Router()
+      .on('GET', '/selection/:year/available', (r) => s.available(me(r, 'student'), r.params.year))
+      .on('PUT', '/selection/choice', (r) => { const b = r.body as Choice; return s.submit(me(r, 'student'), b.academicYear, b.electiveIds); })
+      .on('PUT', '/selection/reselection', (r) => { const b = r.body as Choice; return s.reselect(me(r, 'student'), b.academicYear, b.electiveIds); })
+      .on('POST', '/selection/programs/:programId/:year/finalize', (r) => s.finalize(Number(r.params.programId), r.params.year))
+      .on('GET', '/selection/programs/:programId/:year/statistics', (r) => { me(r, 'deanOffice'); return st.summary(Number(r.params.programId), r.params.year, Number(r.query.get('course'))); })
+      .on('GET', '/selection/periods/active', () => st.activePeriods())
+      .on('GET', '/selection/programs/:programId/without-choice', (r) => st.studentsWithoutChoice(Number(r.params.programId), Number(r.query.get('course'))))
+      .on('GET', '/selection/group-lists', (r) => st.groupLists(me(r, 'teacher')))
+      .on('GET', '/selection/students/:id/enrollments', (r) => s.enrollments(Number(r.params.id)));
+  }
+}
+=== END ===
+=== FILE: compose.yml ===
+# Підсистема вибору вибіркових дисциплін «Електронного деканату» (еталонна реалізація v1.0).
+# Топологія контейнерів відповідає стенду C статті N2 (edge, gateway, сервіси, PostgreSQL).
+name: electives
+x-node: &node
+  image: node:22-alpine
+  working_dir: /app
+  volumes: ["./:/app:ro"]
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: dean, POSTGRES_PASSWORD: dean, POSTGRES_DB: electives }
+    volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro"]
+    labels: { c4.technology: "PostgreSQL 16" }
+  edge:
+    <<: *node
+    command: ["node", "edge/src/main.ts"]
+    environment: { PORT: "8090", STATIC_ROOT: /app/frontends }
+    ports: ["8090:8090"]
+    labels: { c4.technology: "Node.js" }
+  gateway:
+    <<: *node
+    command: ["node", "gateway/src/main.ts"]
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      PLAN_URL: http://plan-service:8083
+      INTEGRATION_URL: http://integration-service:8085
+      EXT_IDP_URL: https://sso.university.local/
+    ports: ["8080:8080"]
+    depends_on: [db, catalog-service, selection-service, plan-service, integration-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  catalog-service:
+    <<: *node
+    command: ["node", "services/catalog-service/src/main.ts"]
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  selection-service:
+    <<: *node
+    command: ["node", "services/selection-service/src/main.ts"]
+    environment:
+      PORT: "8082"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      NOTIFICATION_URL: http://notification-service:8084
+    depends_on: [db, catalog-service, notification-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  plan-service:
+    <<: *node
+    command: ["node", "services/plan-service/src/main.ts"]
+    environment:
+      PORT: "8083"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      SELECTION_URL: http://selection-service:8082
+    depends_on: [db, selection-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  notification-service:
+    <<: *node
+    command: ["node", "services/notification-service/src/main.ts"]
+    environment:
+      PORT: "8084"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      SELECTION_URL: http://selection-service:8082
+      EXT_MAIL_URL: smtp://mail.university.local:25
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  integration-service:
+    <<: *node
+    command: ["node", "services/integration-service/src/main.ts"]
+    environment:
+      PORT: "8085"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      EXT_CONTINGENT_URL: https://contingent.university.local/api/
+      EXT_SCHEDULE_URL: https://schedule.university.local/import/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+=== END ===

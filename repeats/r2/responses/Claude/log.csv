@@ -1,0 +1,9 @@
+﻿n;case;approach;saved_at;model_exact_name;attached;continued;downgrade;notes
+1;C03;baseline;2026-12-29T16:26:25.842Z;"Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)";;;;"виконав С. Ю. Манаков"
+2;C03;pipeline;2026-12-29T16:26:55.955Z;"Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)";;;;"виконав С. Ю. Манаков"
+3;P04;pipeline;2026-12-29T16:27:25.861Z;"Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)";;;;"виконав С. Ю. Манаков"
+4;P04;baseline;2026-12-29T16:27:58.383Z;"Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)";;;;"виконав С. Ю. Манаков"
+5;S03;baseline;2026-12-29T16:33:27.478Z;"Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)";;;;"виконав С. Ю. Манаков"
+6;S03;pipeline;2026-12-29T21:11:59.984Z;"Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)";;;;"виконав С. Ю. Манаков"
+7;K12;pipeline;2026-12-29T21:12:30.763Z;"Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)";;;;"виконав С. Ю. Манаков"
+8;K12;baseline;2026-12-29T21:13:30.700Z;"Claude Sonnet 5.6 (вебчат, інкогніто, Effort: Medium)";;;;"виконав С. Ю. Манаков"
