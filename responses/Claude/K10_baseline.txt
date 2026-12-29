@@ -1,0 +1,22 @@
+## ЗМІНИ
+- клас, DisciplineCatalog → SelectionPeriod: кратність кінця SelectionPeriod змінилася з 1 на * (властивість `selectionPeriod: SelectionPeriod` замінено на `selectionPeriods: SelectionPeriod[]`; таблиця `selection_period` досі допускає один період на каталог, але схема БД не входить до правил відповідності, тому її не змінено)
+## ФАЙЛИ
+=== FILE: packages/domain/src/DisciplineCatalog.ts ===
+import type { EducationalProgram } from './EducationalProgram.ts';
+import type { ElectiveDiscipline } from './ElectiveDiscipline.ts';
+import type { SelectionPeriod } from './SelectionPeriod.ts';
+
+export type CatalogStatus = 'draft' | 'approved' | 'published' | 'archived';
+
+/** Каталог вибіркових дисциплін на навчальний рік (FR-01-FR-04, FR-21). */
+export class DisciplineCatalog {
+  id!: number;
+  academicYear!: string;
+  status!: CatalogStatus;
+  program!: EducationalProgram;
+  /** @composition @inverse 1 */
+  electives!: ElectiveDiscipline[];
+  /** @inverse 1 */
+  selectionPeriods!: SelectionPeriod[];
+}
+=== END ===

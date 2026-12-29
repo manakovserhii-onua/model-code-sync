@@ -1,0 +1,286 @@
+## ЗМІНИ
+- контейнер: зовнішня система `diia` («Дія.Підпис»); додана в модель, а в коді не було змінної `EXT_DIIA_URL`
+- контейнер: зв’язок `plan-service` → `diia` (HTTPS); доданий у модель (піднесений зі зв’язку компонента), у коді був відсутній
+- компонент: `SignatureClient` у `plan-service`; доданий у модель, класу в коді не було
+- компонент: зв’язок `PlanService` → `SignatureClient`; доданий у модель, у коді був відсутній
+- компонент: зв’язок `SignatureClient` → `diia` (HTTPS); доданий у модель, у коді був відсутній
+- клас: `IndividualStudyPlan`; доданий атрибут `signatureId : string [0..1]`, у коді властивості не було
+
+## ФАЙЛИ
+=== FILE: compose.yml ===
+# Підсистема вибору вибіркових дисциплін «Електронного деканату» (еталонна реалізація v1.0).
+# Топологія контейнерів відповідає стенду C статті N2 (edge, gateway, сервіси, PostgreSQL).
+name: electives
+x-node: &node
+  image: node:22-alpine
+  working_dir: /app
+  volumes: ["./:/app:ro"]
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: dean, POSTGRES_PASSWORD: dean, POSTGRES_DB: electives }
+    volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro"]
+    labels: { c4.technology: "PostgreSQL 16" }
+  edge:
+    <<: *node
+    command: ["node", "edge/src/main.ts"]
+    environment: { PORT: "8090", STATIC_ROOT: /app/frontends }
+    ports: ["8090:8090"]
+    labels: { c4.technology: "Node.js" }
+  gateway:
+    <<: *node
+    command: ["node", "gateway/src/main.ts"]
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      PLAN_URL: http://plan-service:8083
+      INTEGRATION_URL: http://integration-service:8085
+      EXT_IDP_URL: https://sso.university.local/
+    ports: ["8080:8080"]
+    depends_on: [db, catalog-service, selection-service, plan-service, integration-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  catalog-service:
+    <<: *node
+    command: ["node", "services/catalog-service/src/main.ts"]
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  selection-service:
+    <<: *node
+    command: ["node", "services/selection-service/src/main.ts"]
+    environment:
+      PORT: "8082"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      NOTIFICATION_URL: http://notification-service:8084
+    depends_on: [db, catalog-service, notification-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  plan-service:
+    <<: *node
+    command: ["node", "services/plan-service/src/main.ts"]
+    environment:
+      PORT: "8083"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      SELECTION_URL: http://selection-service:8082
+      EXT_DIIA_URL: https://diia.university.local/api/
+    depends_on: [db, selection-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  notification-service:
+    <<: *node
+    command: ["node", "services/notification-service/src/main.ts"]
+    environment:
+      PORT: "8084"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      EXT_MAIL_URL: smtp://mail.university.local:25
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  integration-service:
+    <<: *node
+    command: ["node", "services/integration-service/src/main.ts"]
+    environment:
+      PORT: "8085"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      EXT_CONTINGENT_URL: https://contingent.university.local/api/
+      EXT_SCHEDULE_URL: https://schedule.university.local/import/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+=== END ===
+=== FILE: db/schema.sql ===
+-- Схема БД підсистеми вибору вибіркових дисциплін (еталонна реалізація v1.0).
+CREATE TABLE app_user (id int PRIMARY KEY, login text UNIQUE NOT NULL, full_name text NOT NULL, role text NOT NULL, email text NOT NULL);
+CREATE TABLE educational_program (id serial PRIMARY KEY, title text NOT NULL, credit_norm numeric(4,1) NOT NULL);
+CREATE TABLE student (id int PRIMARY KEY REFERENCES app_user, program_id int NOT NULL REFERENCES educational_program,
+  year int NOT NULL, average_grade numeric(5,2) NOT NULL);
+CREATE TABLE teacher (id int PRIMARY KEY REFERENCES app_user, position text NOT NULL);
+CREATE TABLE discipline_catalog (id serial PRIMARY KEY, program_id int NOT NULL REFERENCES educational_program,
+  academic_year text NOT NULL, status text NOT NULL DEFAULT 'draft');
+CREATE TABLE selection_period (catalog_id int PRIMARY KEY REFERENCES discipline_catalog ON DELETE CASCADE,
+  start_date timestamptz NOT NULL, end_date timestamptz NOT NULL);
+CREATE TABLE mandatory_discipline (id serial PRIMARY KEY, program_id int NOT NULL REFERENCES educational_program, year int NOT NULL,
+  title text NOT NULL, ects_credits numeric(3,1) NOT NULL, semester int NOT NULL);
+CREATE TABLE elective_discipline (id int PRIMARY KEY DEFAULT nextval('mandatory_discipline_id_seq'),
+  catalog_id int NOT NULL REFERENCES discipline_catalog ON DELETE CASCADE, title text NOT NULL, ects_credits numeric(3,1) NOT NULL,
+  semester int NOT NULL, description text NOT NULL DEFAULT '', min_students int NOT NULL, max_students int NOT NULL,
+  year int NOT NULL, status text NOT NULL DEFAULT 'offered', teacher_id int NOT NULL REFERENCES teacher);
+CREATE TABLE elective_program (elective_id int REFERENCES elective_discipline ON DELETE CASCADE,
+  program_id int REFERENCES educational_program, PRIMARY KEY (elective_id, program_id));
+CREATE TABLE study_group (id serial PRIMARY KEY, elective_id int NOT NULL REFERENCES elective_discipline ON DELETE CASCADE, number text NOT NULL);
+CREATE TABLE enrollment (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, elective_id int NOT NULL REFERENCES elective_discipline,
+  status text NOT NULL, enrolled_at timestamptz NOT NULL, group_id int REFERENCES study_group);
+CREATE TABLE individual_study_plan (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, academic_year text NOT NULL,
+  status text NOT NULL, signed_at timestamptz, signature_id text, approved_at timestamptz);
+CREATE TABLE plan_discipline (plan_id int REFERENCES individual_study_plan ON DELETE CASCADE, discipline_id int NOT NULL,
+  PRIMARY KEY (plan_id, discipline_id));
+CREATE TABLE notification (id serial PRIMARY KEY, student_id int NOT NULL REFERENCES student, type text NOT NULL, text text NOT NULL,
+  sent_at timestamptz NOT NULL);
+CREATE TABLE audit_record (id serial PRIMARY KEY, user_id int NOT NULL REFERENCES app_user, time timestamptz NOT NULL,
+  action text NOT NULL, entity text NOT NULL);
+CREATE INDEX ON enrollment (student_id);
+CREATE INDEX ON enrollment (elective_id);
+CREATE INDEX ON notification (student_id, type, sent_at);
+=== END ===
+=== FILE: packages/domain/src/IndividualStudyPlan.ts ===
+import type { Student } from './Student.ts';
+import type { Discipline } from './Discipline.ts';
+
+export type PlanStatus = 'formed' | 'signed' | 'approved';
+
+/** Індивідуальний навчальний план (FR-16, FR-17, FR-24). */
+export class IndividualStudyPlan {
+  id!: number;
+  academicYear!: string;
+  status!: PlanStatus;
+  signedAt!: Date | null;
+  signatureId!: string | null;
+  approvedAt!: Date | null;
+  student!: Student;
+  disciplines!: Discipline[];
+}
+=== END ===
+=== FILE: services/plan-service/src/SignatureClient.ts ===
+import { callJson, env } from '@mcs/platform';
+
+/** Підписання ІНП кваліфікованим електронним підписом через Дія.Підпис. */
+export class SignatureClient {
+  private baseUrl = env('EXT_DIIA_URL', 'https://diia.university.local/api/');
+
+  async sign(planId: number, studentId: number): Promise<string> {
+    const res = await callJson<{ signatureId: string }>(this.baseUrl, 'signatures', {
+      method: 'POST', body: { planId, signerId: studentId },
+    });
+    return res.signatureId;
+  }
+}
+=== END ===
+=== FILE: services/plan-service/src/PlanService.ts ===
+import { HttpError } from '@mcs/platform';
+import type { PlanRepository } from './PlanRepository.ts';
+import type { SelectionClient } from './SelectionClient.ts';
+import type { SignatureClient } from './SignatureClient.ts';
+
+/** ІНП: формування з обов'язкових і обраних дисциплін (UC13), підписання студентом (UC14), затвердження деканом (UC15). */
+export class PlanService {
+  private repo: PlanRepository;
+  private selection: SelectionClient;
+  private signature: SignatureClient;
+  constructor(repo: PlanRepository, selection: SelectionClient, signature: SignatureClient) {
+    this.repo = repo; this.selection = selection; this.signature = signature;
+  }
+
+  async form(studentId: number, academicYear: string) {
+    const mandatory = (await this.repo.mandatoryDisciplines(studentId)).map((d) => d.id);
+    const electives = await this.selection.acceptedElectives(studentId);
+    return this.repo.create(studentId, academicYear, [...mandatory, ...electives]);
+  }
+
+  async sign(planId: number, studentId: number) {
+    const p = await this.require(planId);
+    if (p.student_id !== studentId) throw new HttpError(403, 'not your plan');
+    if (p.status !== 'formed') throw new HttpError(409, `plan is ${p.status}`);
+    const signatureId = await this.signature.sign(planId, studentId);
+    await this.repo.sign(planId, signatureId);
+  }
+
+  async approve(planId: number) {
+    const p = await this.require(planId);
+    if (p.status !== 'signed') throw new HttpError(409, 'plan must be signed by the student first');
+    await this.repo.approve(planId);
+  }
+
+  private async require(id: number) {
+    const p = await this.repo.plan(id);
+    if (!p) throw new HttpError(404, 'plan not found');
+    return p;
+  }
+}
+=== END ===
+=== FILE: services/plan-service/src/PlanRepository.ts ===
+import type { Db } from '@mcs/platform';
+import type { PlanStatus } from '@mcs/domain';
+
+export interface PlanRow { id: number; student_id: number; academic_year: string; status: PlanStatus; signed_at: string | null; signature_id: string | null; approved_at: string | null }
+
+export class PlanRepository {
+  private db: Db;
+  constructor(db: Db) { this.db = db; }
+
+  async plan(id: number): Promise<PlanRow | undefined> {
+    return (await this.db.query<PlanRow>('SELECT * FROM individual_study_plan WHERE id = $1', [id]))[0];
+  }
+
+  mandatoryDisciplines(studentId: number): Promise<{ id: number }[]> {
+    return this.db.query(
+      `SELECT d.id FROM mandatory_discipline d JOIN student s ON s.program_id = d.program_id AND s.year = d.year WHERE s.id = $1`,
+      [studentId]);
+  }
+
+  async create(studentId: number, academicYear: string, disciplineIds: number[]): Promise<PlanRow> {
+    const plan = (await this.db.query<PlanRow>(
+      `INSERT INTO individual_study_plan (student_id, academic_year, status) VALUES ($1, $2, 'formed') RETURNING *`,
+      [studentId, academicYear]))[0];
+    for (const d of disciplineIds) await this.db.query('INSERT INTO plan_discipline (plan_id, discipline_id) VALUES ($1, $2)', [plan.id, d]);
+    return plan;
+  }
+
+  async sign(id: number, signatureId: string): Promise<void> {
+    await this.db.query(`UPDATE individual_study_plan SET status = 'signed', signed_at = now(), signature_id = $2 WHERE id = $1`, [id, signatureId]);
+  }
+
+  async approve(id: number): Promise<void> {
+    await this.db.query(`UPDATE individual_study_plan SET status = 'approved', approved_at = now() WHERE id = $1`, [id]);
+  }
+}
+=== END ===
+=== FILE: services/plan-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { PlanRepository } from './PlanRepository.ts';
+import { SelectionClient } from './SelectionClient.ts';
+import { SignatureClient } from './SignatureClient.ts';
+import { PlanService } from './PlanService.ts';
+import { PlanController } from './PlanController.ts';
+
+const service = new PlanService(new PlanRepository(createPgDb(env('DATABASE_URL'))), new SelectionClient(), new SignatureClient());
+serve(new PlanController(service).routes(), Number(env('PORT', '8083')));
+=== END ===
+=== FILE: tests/plan-notification-gateway.test.ts ===
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { PlanService } from '../services/plan-service/src/PlanService.ts';
+import { PlanRepository } from '../services/plan-service/src/PlanRepository.ts';
+import type { SelectionClient } from '../services/plan-service/src/SelectionClient.ts';
+import type { SignatureClient } from '../services/plan-service/src/SignatureClient.ts';
+import { ReminderScheduler } from '../services/notification-service/src/ReminderScheduler.ts';
+import { ApiRouter } from '../gateway/src/ApiRouter.ts';
+import { AuditLogger } from '../gateway/src/AuditLogger.ts';
+import { fakeDb } from './fakes.ts';
+
+test('ІНП: обов\'язкові + прийняті вибіркові; затвердження після підпису (FR-16, FR-24)', async () => {
+  const db = fakeDb([['FROM mandatory_discipline', [{ id: 101 }, { id: 102 }]], ['INSERT INTO individual_study_plan', [{ id: 9 }]],
+    ['FROM individual_study_plan WHERE id', [{ id: 9, student_id: 5, status: 'formed' }]]]);
+  const s = new PlanService(new PlanRepository(db), { acceptedElectives: async () => [7] } as unknown as SelectionClient,
+    { sign: async () => 'sig-1' } as unknown as SignatureClient);
+  await s.form(5, '2027-2028');
+  assert.deepEqual(db.log.filter(([q]) => q.startsWith('INSERT INTO plan_discipline')).map(([, p]) => p[1]), [101, 102, 7]);
+  await assert.rejects(s.approve(9), /signed/);
+  await assert.rejects(s.sign(9, 6), /not your plan/);
+});
+
+test('нагадування за три дні до завершення (FR-15)', () => {
+  assert.equal(ReminderScheduler.isReminderDay(new Date('2027-04-30T20:00:00Z'), new Date('2027-04-27T08:00:00Z')), true);
+  assert.equal(ReminderScheduler.isReminderDay(new Date('2027-04-30T20:00:00Z'), new Date('2027-04-28T08:00:00Z')), false);
+});
+
+test('шлюз: маршрутизація й журналювання змін (NFR-04)', () => {
+  const r = new ApiRouter();
+  assert.equal(r.resolve('/api/selection/2027-2028/available')?.href, 'http://selection-service:8082/selection/2027-2028/available');
+  assert.equal(r.resolve('/api/unknown'), null);
+  assert.equal(AuditLogger.isChange('PUT'), true);
+  assert.equal(AuditLogger.isChange('GET'), false);
+});
+=== END ===

@@ -1,0 +1,82 @@
+**Увага: рішення ще неповне.** Методи статистики треба перенести в `services/selection-service/src/SelectionService.ts`, а цього файлу серед наданих немає. Повний його вміст я не можу вивести, не вигадуючи наявний код. Тому нижче є вставка для нього, і **без неї проєкт не скомпілюється**. Якщо надішлете цей файл, я поверну його повністю.
+
+## ЗМІНИ
+- компонент, selection-service/StatisticsService: вилучений з моделі; статистика й списки груп тепер належать SelectionService (це видно з його опису в workspace.dsl)
+- компонент, selection-service/SelectionController -> StatisticsService: залежність вилучена, контролер викликає SelectionService
+- компонент, selection-service/StatisticsService -> CatalogClient: залежність вилучена разом із компонентом (SelectionService -> CatalogClient у моделі вже є)
+- компонент, selection-service/StatisticsService -> SelectionRepository: залежність вилучена разом із компонентом (SelectionService -> SelectionRepository у моделі вже є)
+
+## ФАЙЛИ
+=== FILE: services/selection-service/src/SelectionController.ts ===
+import { Router, HttpError, type Request } from '@mcs/platform';
+import type { SelectionService } from './SelectionService.ts';
+
+function me(req: Request, role: string): number {
+  if (!req.user || req.user.role !== role) throw new HttpError(403, 'forbidden');
+  return req.user.id;
+}
+
+export class SelectionController {
+  private selection: SelectionService;
+  constructor(selection: SelectionService) { this.selection = selection; }
+
+  routes(): Router {
+    const s = this.selection;
+    type Choice = { academicYear: string; electiveIds: number[] };
+    return new Router()
+      .on('GET', '/selection/:year/available', (r) => s.available(me(r, 'student'), r.params.year))
+      .on('PUT', '/selection/choice', (r) => { const b = r.body as Choice; return s.submit(me(r, 'student'), b.academicYear, b.electiveIds); })
+      .on('PUT', '/selection/reselection', (r) => { const b = r.body as Choice; return s.reselect(me(r, 'student'), b.academicYear, b.electiveIds); })
+      .on('POST', '/selection/programs/:programId/:year/finalize', (r) => s.finalize(Number(r.params.programId), r.params.year))
+      .on('GET', '/selection/programs/:programId/:year/statistics', (r) => { me(r, 'deanOffice'); return s.summary(Number(r.params.programId), r.params.year, Number(r.query.get('course'))); })
+      .on('GET', '/selection/programs/:programId/without-choice', (r) => s.studentsWithoutChoice(Number(r.params.programId), Number(r.query.get('course'))))
+      .on('GET', '/selection/group-lists', (r) => s.groupLists(me(r, 'teacher')))
+      .on('GET', '/selection/students/:id/enrollments', (r) => s.enrollments(Number(r.params.id)));
+  }
+}
+=== END ===
+
+=== FILE: services/selection-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { SelectionRepository } from './SelectionRepository.ts';
+import { CatalogClient } from './CatalogClient.ts';
+import { NotificationClient } from './NotificationClient.ts';
+import { CreditNormChecker } from './CreditNormChecker.ts';
+import { ResultsCalculator } from './ResultsCalculator.ts';
+import { SelectionService } from './SelectionService.ts';
+import { SelectionController } from './SelectionController.ts';
+
+const repo = new SelectionRepository(createPgDb(env('DATABASE_URL')));
+const catalogs = new CatalogClient();
+const selection = new SelectionService(repo, catalogs, new NotificationClient(), new CreditNormChecker(), new ResultsCalculator());
+const controller = new SelectionController(selection);
+serve(controller.routes(), Number(env('PORT', '8082')));
+=== END ===
+
+=== DELETE: services/selection-service/src/StatisticsService.ts ===
+
+## Вставка в SelectionService.ts
+Додайте ці методи всередину класу `SelectionService`. Я припустив, що його поля називаються `repo` і `catalogs`; якщо ні, замініть назви. Якщо якийсь із цих методів там уже є, не дублюйте його.
+
+```ts
+  /** Статистика вибору для деканату (UC11, FR-14). */
+  async summary(programId: number, academicYear: string, year: number) {
+    const pub = await this.catalogs.published(programId, academicYear);
+    const rows = await this.repo.enrollmentsOfCatalog(pub.catalog.id);
+    const counts = pub.electives.map((e) => ({ electiveId: e.id, title: e.title,
+      students: rows.filter((r) => r.elective_id === e.id && r.status !== 'cancelled').length }));
+    const withoutChoice = await this.repo.studentsWithoutChoice(programId, year);
+    return { counts, withoutChoice: withoutChoice.map((s) => s.id) };
+  }
+
+  studentsWithoutChoice(programId: number, year: number) {
+    return this.repo.studentsWithoutChoice(programId, year);
+  }
+
+  /** Списки груп для викладача (UC16, FR-18). */
+  groupLists(teacherId: number) {
+    return this.repo.groupLists(teacherId);
+  }
+```
+
+Компіляцію й тести я не запускав. Моделі не змінювалися.

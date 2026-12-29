@@ -1,0 +1,23 @@
+## ЗМІНИ
+- клас, Student.averageGrade: атрибут став необов’язковим (`number [0..1]`), тому тип у коді змінено з `number` на `number | null`
+
+## ФАЙЛИ
+=== FILE: packages/domain/src/Student.ts ===
+import { User } from './User.ts';
+import type { EducationalProgram } from './EducationalProgram.ts';
+import type { Enrollment } from './Enrollment.ts';
+import type { IndividualStudyPlan } from './IndividualStudyPlan.ts';
+import type { Notification } from './Notification.ts';
+
+/** Студент; дані надходять із бази контингенту (FR-19). */
+export class Student extends User {
+  year!: number;
+  averageGrade!: number | null;
+  /** @inverse * */
+  program!: EducationalProgram;
+  enrollments!: Enrollment[];
+  plans!: IndividualStudyPlan[];
+  /** @inverse 1 */
+  notifications!: Notification[];
+}
+=== END ===

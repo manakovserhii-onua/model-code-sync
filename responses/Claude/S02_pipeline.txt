@@ -1,0 +1,294 @@
+## ЗМІНИ
+- компонент: notification-service/Translator: додано новий компонент (тексти повідомлень українською та англійською)
+- компонент: notification-service/NotificationService → notification-service/Translator: додано залежність
+- клас: Notification: атрибут `text : string` перейменовано на `body : string` (кандидати 3 і 4 є однією зміною)
+- клас: User: додано атрибут `language : Language`
+## ФАЙЛИ
+=== FILE: model/domain.puml ===
+@startuml domain
+' Модель класів підсистеми вибору вибіркових дисциплін (v1.0).
+' Класи й зв'язки – еталон статті N1 (v1.0) з типами атрибутів; псевдонім класу = ім'я класу в packages/domain/src.
+' Технічний ідентифікатор id не моделюється. «T [0..1]» відповідає типу «T | null» у коді.
+skinparam defaultFontName DejaVu Sans
+skinparam shadowing false
+hide circle
+hide methods
+hide empty members
+skinparam classAttributeIconSize 0
+
+class "Користувач" as User {
+  login : string
+  fullName : string
+  role : UserRole
+  email : string
+  language : Language
+}
+class "Студент" as Student {
+  year : number
+  averageGrade : number
+}
+class "Викладач" as Teacher {
+  position : string
+}
+class "ОсвітняПрограма" as EducationalProgram {
+  title : string
+  creditNorm : number
+}
+class "КаталогДисциплін" as DisciplineCatalog {
+  academicYear : string
+  status : CatalogStatus
+}
+abstract class "НавчальнаДисципліна" as Discipline {
+  title : string
+  ectsCredits : number
+  semester : number
+}
+class "ОбовʼязковаДисципліна" as MandatoryDiscipline
+class "ВибірковаДисципліна" as ElectiveDiscipline {
+  description : string
+  minStudents : number
+  maxStudents : number
+  year : number
+  status : ElectiveStatus
+}
+class "ПеріодВибору" as SelectionPeriod {
+  startDate : Date
+  endDate : Date
+}
+class "ЗаписНаДисципліну" as Enrollment {
+  enrolledAt : Date
+  status : EnrollmentStatus
+}
+class "Група" as StudyGroup {
+  number : string
+}
+class "ІндивідуальнийНавчальнийПлан" as IndividualStudyPlan {
+  academicYear : string
+  status : PlanStatus
+  signedAt : Date [0..1]
+  approvedAt : Date [0..1]
+}
+class "Повідомлення" as Notification {
+  type : NotificationType
+  body : string
+  sentAt : Date
+}
+class "ЗаписЖурналу" as AuditRecord {
+  time : Date
+  action : string
+  entity : string
+}
+
+User <|-- Student
+User <|-- Teacher
+Discipline <|-- ElectiveDiscipline
+Discipline <|-- MandatoryDiscipline
+
+EducationalProgram "1" -- "*" Student
+EducationalProgram "1" -- "*" DisciplineCatalog
+DisciplineCatalog "1" *-- "*" ElectiveDiscipline
+Teacher "1" -- "*" ElectiveDiscipline
+DisciplineCatalog "1" -- "1" SelectionPeriod
+Student "1" -- "*" Enrollment
+ElectiveDiscipline "1" -- "*" Enrollment
+ElectiveDiscipline "1" -- "*" StudyGroup
+StudyGroup "0..1" -- "*" Enrollment
+Student "1" -- "*" IndividualStudyPlan
+IndividualStudyPlan "*" -- "*" Discipline
+User "1" -- "*" AuditRecord
+Student "1" -- "*" Notification
+ElectiveDiscipline "*" -- "*" EducationalProgram
+@enduml
+=== END ===
+=== FILE: model/workspace.dsl ===
+/*
+ * Модель C4 підсистеми вибору вибіркових дисциплін «Електронного деканату» (v1.0).
+ * Відповідність коду: контейнер = сервіс у compose.yml або тека frontends/<ім'я>;
+ * компонент = клас у <контейнер>/src/<Клас>.ts; зовнішня система = змінна EXT_<ID>_URL (ідентифікатор елемента = id).
+ */
+workspace "Електронний деканат" "Підсистема вибору вибіркових дисциплін" {
+
+    model {
+        student = person "Студент" "Обирає дисципліни, підписує ІНП"
+        guarantor = person "Гарант освітньої програми" "Формує каталог дисциплін"
+        academicOffice = person "Працівник навчального відділу" "Погоджує каталог"
+        deanOffice = person "Працівник деканату" "Встановлює період вибору, переглядає статистику, формує ІНП"
+        dean = person "Декан" "Затверджує ІНП"
+        teacher = person "Викладач" "Переглядає списки груп"
+        admin = person "Адміністратор системи" "Керує ролями й нормами кредитів"
+
+        idp = softwareSystem "Корпоративний сервіс автентифікації" "Облікові записи університету" "External"
+        contingent = softwareSystem "База контингенту" "Студенти, освітні програми, середні бали" "External"
+        schedule = softwareSystem "Система складання розкладу" "Приймає результати вибору" "External"
+        mail = softwareSystem "Поштовий сервер" "Пошта університету" "External"
+
+        electives = softwareSystem "Підсистема вибору вибіркових дисциплін" {
+            shell = container "shell" "Оболонка мікрофронтендів: вхід, меню, маршрутизація між модулями" "TypeScript, Module Federation" "Web Browser"
+            catalogMfe = container "catalog-mfe" "Формування, погодження й публікація каталогу" "TypeScript, Module Federation" "Web Browser"
+            selectionMfe = container "selection-mfe" "Перегляд доступних дисциплін і вибір" "TypeScript, Module Federation" "Web Browser"
+            plansMfe = container "plans-mfe" "Підписання й затвердження індивідуальних планів" "TypeScript, Module Federation" "Web Browser"
+            edge = container "edge" "Віддача статичних ресурсів оболонки й мікрофронтендів" "Node.js" {
+                staticServer = component "StaticServer" "Статичні ресурси /static/<застосунок>/..." "TypeScript"
+            }
+            gateway = container "gateway" "API-шлюз: автентифікація, маршрутизація, журнал змін, ролі" "Node.js, TypeScript" {
+                authMiddleware = component "AuthMiddleware" "Перевірка токена корпоративного облікового запису" "TypeScript"
+                apiRouter = component "ApiRouter" "Маршрутизація запитів API до сервісів" "TypeScript"
+                auditLogger = component "AuditLogger" "Журнал змін вибору й рішень деканату" "TypeScript"
+                roleRegistry = component "RoleRegistry" "Ролі користувачів" "TypeScript"
+            }
+            catalogService = container "catalog-service" "Каталог дисциплін, період вибору, норми кредитів" "Node.js, TypeScript" {
+                catalogController = component "CatalogController" "HTTP-маршрути каталогу" "TypeScript"
+                catalogLogic = component "CatalogService" "Життєвий цикл каталогу" "TypeScript"
+                catalogRepository = component "CatalogRepository" "Доступ до даних каталогу" "TypeScript"
+            }
+            selectionService = container "selection-service" "Вибір дисциплін, норма кредитів, підсумки, статистика" "Node.js, TypeScript" {
+                selectionController = component "SelectionController" "HTTP-маршрути вибору" "TypeScript"
+                selectionLogic = component "SelectionService" "Подання й повторний вибір, підбиття підсумків" "TypeScript"
+                statisticsService = component "StatisticsService" "Статистика вибору й списки груп" "TypeScript"
+                creditNormChecker = component "CreditNormChecker" "Перевірка норми кредитів" "TypeScript"
+                resultsCalculator = component "ResultsCalculator" "Скасування за мінімумом, відбір за середнім балом" "TypeScript"
+                selectionRepository = component "SelectionRepository" "Доступ до записів на дисципліни" "TypeScript"
+                catalogClient = component "CatalogClient" "Читання опублікованих каталогів" "TypeScript"
+                notificationClient = component "NotificationClient" "Повідомлення про скасування" "TypeScript"
+            }
+            planService = container "plan-service" "Індивідуальні навчальні плани" "Node.js, TypeScript" {
+                planController = component "PlanController" "HTTP-маршрути ІНП" "TypeScript"
+                planLogic = component "PlanService" "Формування, підписання, затвердження ІНП" "TypeScript"
+                planRepository = component "PlanRepository" "Доступ до даних ІНП" "TypeScript"
+                planSelectionClient = component "SelectionClient" "Результати вибору студента" "TypeScript"
+            }
+            notificationService = container "notification-service" "Повідомлення й нагадування електронною поштою" "Node.js, TypeScript" {
+                notificationController = component "NotificationController" "HTTP-маршрути повідомлень" "TypeScript"
+                notificationLogic = component "NotificationService" "Тексти й надсилання повідомлень" "TypeScript"
+                reminderScheduler = component "ReminderScheduler" "Нагадування за три дні до завершення вибору" "TypeScript"
+                notificationRepository = component "NotificationRepository" "Доступ до повідомлень" "TypeScript"
+                mailSender = component "MailSender" "Надсилання листів" "TypeScript"
+                translator = component "Translator" "Тексти повідомлень українською та англійською" "TypeScript"
+            }
+            integrationService = container "integration-service" "Імпорт контингенту й експорт до розкладу" "Node.js, TypeScript" {
+                integrationController = component "IntegrationController" "HTTP-маршрути інтеграції" "TypeScript"
+                contingentImporter = component "ContingentImporter" "Імпорт студентів і програм" "TypeScript"
+                scheduleExporter = component "ScheduleExporter" "Експорт результатів вибору у CSV" "TypeScript"
+                integrationRepository = component "IntegrationRepository" "Доступ до даних студентів і записів" "TypeScript"
+            }
+            db = container "db" "Дані підсистеми" "PostgreSQL 16" "Database"
+        }
+
+        # Люди
+        student -> shell "Обирає дисципліни, підписує ІНП"
+        guarantor -> shell "Формує каталог"
+        academicOffice -> shell "Погоджує каталог"
+        deanOffice -> shell "Керує вибором"
+        dean -> shell "Затверджує ІНП"
+        teacher -> shell "Переглядає списки груп"
+        admin -> shell "Адмініструє"
+
+        # Контейнери
+        shell -> catalogMfe "Завантажує модуль" "Module Federation"
+        shell -> selectionMfe "Завантажує модуль" "Module Federation"
+        shell -> plansMfe "Завантажує модуль" "Module Federation"
+        catalogMfe -> gateway "Викликає API" "HTTP/JSON"
+        selectionMfe -> gateway "Викликає API" "HTTP/JSON"
+        plansMfe -> gateway "Викликає API" "HTTP/JSON"
+
+        # Компоненти (залежності між контейнерами виводяться з них)
+        authMiddleware -> idp "Перевіряє токен" "HTTPS"
+        apiRouter -> catalogService "Передає запити" "HTTP/JSON"
+        apiRouter -> selectionService "Передає запити" "HTTP/JSON"
+        apiRouter -> planService "Передає запити" "HTTP/JSON"
+        apiRouter -> integrationService "Передає запити" "HTTP/JSON"
+        auditLogger -> db "Записує журнал" "SQL"
+        roleRegistry -> db "Читає й змінює ролі" "SQL"
+
+        catalogController -> catalogLogic "Викликає"
+        catalogLogic -> catalogRepository "Викликає"
+        catalogRepository -> db "Читає й пише" "SQL"
+
+        selectionController -> selectionLogic "Викликає"
+        selectionController -> statisticsService "Викликає"
+        selectionLogic -> selectionRepository "Викликає"
+        selectionLogic -> catalogClient "Викликає"
+        selectionLogic -> notificationClient "Викликає"
+        selectionLogic -> creditNormChecker "Викликає"
+        selectionLogic -> resultsCalculator "Викликає"
+        statisticsService -> selectionRepository "Викликає"
+        statisticsService -> catalogClient "Викликає"
+        selectionRepository -> db "Читає й пише" "SQL"
+        catalogClient -> catalogService "Читає опубліковані каталоги" "HTTP/JSON"
+        notificationClient -> notificationService "Надсилає повідомлення про скасування" "HTTP/JSON"
+
+        planController -> planLogic "Викликає"
+        planLogic -> planRepository "Викликає"
+        planLogic -> planSelectionClient "Викликає"
+        planRepository -> db "Читає й пише" "SQL"
+        planSelectionClient -> selectionService "Читає результати вибору" "HTTP/JSON"
+
+        notificationController -> notificationLogic "Викликає"
+        notificationLogic -> notificationRepository "Викликає"
+        notificationLogic -> mailSender "Викликає"
+        notificationLogic -> translator "Викликає"
+        reminderScheduler -> notificationLogic "Викликає"
+        reminderScheduler -> catalogService "Читає активні періоди" "HTTP/JSON"
+        reminderScheduler -> selectionService "Читає студентів без вибору" "HTTP/JSON"
+        notificationRepository -> db "Читає й пише" "SQL"
+        mailSender -> mail "Надсилає листи" "SMTP"
+
+        integrationController -> contingentImporter "Викликає"
+        integrationController -> scheduleExporter "Викликає"
+        contingentImporter -> integrationRepository "Викликає"
+        contingentImporter -> contingent "Отримує контингент" "HTTPS"
+        scheduleExporter -> integrationRepository "Викликає"
+        scheduleExporter -> schedule "Передає результати вибору" "HTTPS"
+        integrationRepository -> db "Читає й пише" "SQL"
+    }
+
+    views {
+        systemContext electives "Context" {
+            include *
+            autoLayout lr
+        }
+        container electives "Containers" {
+            include *
+            autoLayout lr
+        }
+        component gateway "Gateway" {
+            include *
+            autoLayout lr
+        }
+        component catalogService "Catalog" {
+            include *
+            autoLayout lr
+        }
+        component selectionService "Selection" {
+            include *
+            autoLayout lr
+        }
+        component planService "Plans" {
+            include *
+            autoLayout lr
+        }
+        component notificationService "Notifications" {
+            include *
+            autoLayout lr
+        }
+        component integrationService "Integration" {
+            include *
+            autoLayout lr
+        }
+        styles {
+            element "Person" {
+                shape Person
+            }
+            element "Database" {
+                shape Cylinder
+            }
+            element "Web Browser" {
+                shape WebBrowser
+            }
+            element "External" {
+                background #999999
+            }
+        }
+    }
+}
+=== END ===

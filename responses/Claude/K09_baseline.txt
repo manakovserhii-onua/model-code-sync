@@ -1,0 +1,15 @@
+## ЗМІНИ
+- клас: `Discipline` («НавчальнаДисципліна»): атрибут `ectsCredits` перейменовано на `credits`
+## ФАЙЛИ
+=== FILE: packages/domain/src/Discipline.ts ===
+import type { IndividualStudyPlan } from './IndividualStudyPlan.ts';
+
+/** Навчальна дисципліна (абстрактна). */
+export abstract class Discipline {
+  id!: number;
+  title!: string;
+  credits!: number;
+  semester!: number;
+  plans!: IndividualStudyPlan[];
+}
+=== END ===

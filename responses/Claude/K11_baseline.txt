@@ -1,0 +1,24 @@
+## ЗМІНИ
+- клас, `ElectiveDiscipline` – `EducationalProgram`: у моделі вилучено асоціацію «багато до багатьох», тому з коду прибрано властивість `ElectiveDiscipline.programs` та зайвий імпорт `EducationalProgram`
+## ФАЙЛИ
+=== FILE: packages/domain/src/ElectiveDiscipline.ts ===
+import { Discipline } from './Discipline.ts';
+import type { Teacher } from './Teacher.ts';
+import type { StudyGroup } from './StudyGroup.ts';
+import type { Enrollment } from './Enrollment.ts';
+
+export type ElectiveStatus = 'offered' | 'confirmed' | 'cancelled';
+
+/** Вибіркова дисципліна каталогу (FR-02). */
+export class ElectiveDiscipline extends Discipline {
+  description!: string;
+  minStudents!: number;
+  maxStudents!: number;
+  year!: number;
+  status!: ElectiveStatus;
+  teacher!: Teacher;
+  /** @inverse 1 */
+  groups!: StudyGroup[];
+  enrollments!: Enrollment[];
+}
+=== END ===
