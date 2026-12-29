@@ -1,0 +1,9 @@
+﻿n;case;approach;saved_at;model_exact_name;attached;continued;downgrade;notes
+1;C03;baseline;2026-12-29T15:38:22.135Z;"DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)";;;;"виконав С. Ю. Манаков"
+2;C03;pipeline;2026-12-29T15:38:52.785Z;"DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)";;;;"виконав С. Ю. Манаков"
+3;P04;pipeline;2026-12-29T15:39:14.235Z;"DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)";;;;"виконав С. Ю. Манаков"
+4;P04;baseline;2026-12-29T15:42:26.593Z;"DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)";;;;"виконав С. Ю. Манаков"
+5;S03;baseline;2026-12-29T15:51:44.938Z;"DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)";;;;"виконав С. Ю. Манаков"
+6;S03;pipeline;2026-12-29T15:52:41.513Z;"DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)";;;;"виконав С. Ю. Манаков"
+7;K12;pipeline;2026-12-29T15:52:55.994Z;"DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)";;;;"виконав С. Ю. Манаков"
+8;K12;baseline;2026-12-29T15:56:40.770Z;"DeepSeek-V4.1-Flash-1214 (вебчат, DeepThink увімкнено)";;;;"виконав С. Ю. Манаков"

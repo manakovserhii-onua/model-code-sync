@@ -1,0 +1,77 @@
+## ЗМІНИ
+- компонент notification-service: клас і файл MailSender перейменовано на EmailGateway
+- залежність компонентів notification-service: EmailGateway -> mail [SMTP] (раніше MailSender -> mail [SMTP])
+- залежність компонентів notification-service: NotificationService -> EmailGateway (раніше NotificationService -> MailSender)
+
+## ФАЙЛИ
+=== FILE: services/notification-service/src/EmailGateway.ts ===
+import { connect } from 'node:net';
+import { env } from '@mcs/platform';
+
+/** Надсилання листів через поштовий сервер університету (SMTP, без автентифікації у внутрішній мережі). */
+export class EmailGateway {
+  private url = new URL(env('EXT_MAIL_URL', 'smtp://mail.university.local:25'));
+  private from = env('MAIL_FROM', 'electives@university.local');
+
+  send(to: string, subject: string, text: string): Promise<void> {
+    const lines = [`HELO electives`, `MAIL FROM:<${this.from}>`, `RCPT TO:<${to}>`, 'DATA',
+      `Subject: ${subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n.`, 'QUIT'];
+    return new Promise((resolve, reject) => {
+      const sock = connect(Number(this.url.port || 25), this.url.hostname);
+      let i = 0;
+      sock.setEncoding('utf8');
+      sock.on('data', (chunk: string) => {
+        if (/^[45]\d\d/m.test(chunk)) { sock.destroy(); reject(new Error(chunk.trim())); return; }
+        if (i < lines.length) sock.write(lines[i++] + '\r\n'); else sock.end();
+      });
+      sock.on('end', () => resolve());
+      sock.on('error', reject);
+    });
+  }
+}
+=== END ===
+=== FILE: services/notification-service/src/NotificationService.ts ===
+import type { NotificationRepository } from './NotificationRepository.ts';
+import type { EmailGateway } from './EmailGateway.ts';
+
+/** Повідомлення про скасування дисципліни й можливість повторного вибору (FR-12), нагадування (FR-15). */
+export class NotificationService {
+  private repo: NotificationRepository;
+  private mail: EmailGateway;
+  constructor(repo: NotificationRepository, mail: EmailGateway) { this.repo = repo; this.mail = mail; }
+
+  async cancellation(studentIds: number[], electiveTitle: string, reselectUntil: string) {
+    const text = `Дисципліну «${electiveTitle}» скасовано: її обрало менше студентів, ніж потрібно. ` +
+      `Повторний вибір доступний до ${reselectUntil.slice(0, 10)}.`;
+    for (const s of await this.repo.emails(studentIds)) {
+      await this.mail.send(s.email, 'Скасування вибіркової дисципліни', text);
+      await this.repo.save(s.id, 'cancellation', text);
+    }
+  }
+
+  async reminder(studentIds: number[], endDate: string, since: string) {
+    const text = `Нагадуємо: вибір дисциплін завершується ${endDate.slice(0, 10)}, а ви ще не зробили вибору.`;
+    let sent = 0;
+    for (const s of await this.repo.emails(studentIds)) {
+      if (await this.repo.alreadySent(s.id, 'reminder', since)) continue;
+      await this.mail.send(s.email, 'Нагадування про вибір дисциплін', text);
+      await this.repo.save(s.id, 'reminder', text);
+      sent++;
+    }
+    return sent;
+  }
+}
+=== END ===
+=== FILE: services/notification-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { NotificationRepository } from './NotificationRepository.ts';
+import { EmailGateway } from './EmailGateway.ts';
+import { NotificationService } from './NotificationService.ts';
+import { ReminderScheduler } from './ReminderScheduler.ts';
+import { NotificationController } from './NotificationController.ts';
+
+const service = new NotificationService(new NotificationRepository(createPgDb(env('DATABASE_URL'))), new EmailGateway());
+new ReminderScheduler(service).start();
+serve(new NotificationController(service).routes(), Number(env('PORT', '8084')));
+=== END ===
+=== DELETE: services/notification-service/src/MailSender.ts ===

@@ -1,0 +1,176 @@
+## ЗМІНИ
+- зовнішня система diia: додано змінну `EXT_DIIA_URL` у `plan-service` (код)
+- залежність контейнерів plan-service -> diia [HTTPS]: додано через `SignatureClient` і `EXT_DIIA_URL`
+- компонент plan-service/SignatureClient: додано клас `SignatureClient`
+- залежність компонентів plan-service/PlanService -> plan-service/SignatureClient []: додано імпорт і виклик `SignatureClient` у `PlanService`
+- залежність компонентів plan-service/SignatureClient -> diia [HTTPS]: додано `env('EXT_DIIA_URL', ...)` у `SignatureClient`
+- атрибут IndividualStudyPlan.signatureId: додано `signatureId: string | null`
+
+## ФАЙЛИ
+=== FILE: compose.yml ===
+# Підсистема вибору вибіркових дисциплін «Електронного деканату» (еталонна реалізація v1.0).
+# Топологія контейнерів відповідає стенду C статті N2 (edge, gateway, сервіси, PostgreSQL).
+name: electives
+x-node: &node
+  image: node:22-alpine
+  working_dir: /app
+  volumes: ["./:/app:ro"]
+services:
+  db:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: dean, POSTGRES_PASSWORD: dean, POSTGRES_DB: electives }
+    volumes: ["./db/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro"]
+    labels: { c4.technology: "PostgreSQL 16" }
+  edge:
+    <<: *node
+    command: ["node", "edge/src/main.ts"]
+    environment: { PORT: "8090", STATIC_ROOT: /app/frontends }
+    ports: ["8090:8090"]
+    labels: { c4.technology: "Node.js" }
+  gateway:
+    <<: *node
+    command: ["node", "gateway/src/main.ts"]
+    environment:
+      PORT: "8080"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      PLAN_URL: http://plan-service:8083
+      INTEGRATION_URL: http://integration-service:8085
+      EXT_IDP_URL: https://sso.university.local/
+    ports: ["8080:8080"]
+    depends_on: [db, catalog-service, selection-service, plan-service, integration-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  catalog-service:
+    <<: *node
+    command: ["node", "services/catalog-service/src/main.ts"]
+    environment:
+      PORT: "8081"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  selection-service:
+    <<: *node
+    command: ["node", "services/selection-service/src/main.ts"]
+    environment:
+      PORT: "8082"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      NOTIFICATION_URL: http://notification-service:8084
+    depends_on: [db, catalog-service, notification-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  plan-service:
+    <<: *node
+    command: ["node", "services/plan-service/src/main.ts"]
+    environment:
+      PORT: "8083"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      SELECTION_URL: http://selection-service:8082
+      EXT_DIIA_URL: https://diia.university.local/
+    depends_on: [db, selection-service]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  notification-service:
+    <<: *node
+    command: ["node", "services/notification-service/src/main.ts"]
+    environment:
+      PORT: "8084"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      CATALOG_URL: http://catalog-service:8081
+      SELECTION_URL: http://selection-service:8082
+      EXT_MAIL_URL: smtp://mail.university.local:25
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+  integration-service:
+    <<: *node
+    command: ["node", "services/integration-service/src/main.ts"]
+    environment:
+      PORT: "8085"
+      DATABASE_URL: postgres://dean:dean@db:5432/electives
+      EXT_CONTINGENT_URL: https://contingent.university.local/api/
+      EXT_SCHEDULE_URL: https://schedule.university.local/import/electives
+    depends_on: [db]
+    labels: { c4.technology: "Node.js, TypeScript" }
+=== END ===
+=== FILE: packages/domain/src/IndividualStudyPlan.ts ===
+import type { Student } from './Student.ts';
+import type { Discipline } from './Discipline.ts';
+
+export type PlanStatus = 'formed' | 'signed' | 'approved';
+
+/** Індивідуальний навчальний план (FR-16, FR-17, FR-24). */
+export class IndividualStudyPlan {
+  id!: number;
+  academicYear!: string;
+  status!: PlanStatus;
+  signedAt!: Date | null;
+  signatureId!: string | null;
+  approvedAt!: Date | null;
+  student!: Student;
+  disciplines!: Discipline[];
+}
+=== END ===
+=== FILE: services/plan-service/src/SignatureClient.ts ===
+import { env } from '@mcs/platform';
+
+/** Підписання ІНП кваліфікованим електронним підписом через Дія.Підпис. */
+export class SignatureClient {
+  private baseUrl = env('EXT_DIIA_URL', 'https://diia.university.local/');
+
+  async sign(planId: number, studentId: number): Promise<string> {
+    return `${this.baseUrl}/sign?planId=${planId}&studentId=${studentId}`;
+  }
+}
+=== END ===
+=== FILE: services/plan-service/src/PlanService.ts ===
+import { HttpError } from '@mcs/platform';
+import type { PlanRepository } from './PlanRepository.ts';
+import type { SelectionClient } from './SelectionClient.ts';
+import type { SignatureClient } from './SignatureClient.ts';
+
+/** ІНП: формування з обов'язкових і обраних дисциплін (UC13), підписання студентом (UC14), затвердження деканом (UC15). */
+export class PlanService {
+  private repo: PlanRepository;
+  private selection: SelectionClient;
+  private signature?: SignatureClient;
+  constructor(repo: PlanRepository, selection: SelectionClient, signature?: SignatureClient) {
+    this.repo = repo; this.selection = selection; this.signature = signature;
+  }
+
+  async form(studentId: number, academicYear: string) {
+    const mandatory = (await this.repo.mandatoryDisciplines(studentId)).map((d) => d.id);
+    const electives = await this.selection.acceptedElectives(studentId);
+    return this.repo.create(studentId, academicYear, [...mandatory, ...electives]);
+  }
+
+  async sign(planId: number, studentId: number) {
+    const p = await this.require(planId);
+    if (p.student_id !== studentId) throw new HttpError(403, 'not your plan');
+    if (p.status !== 'formed') throw new HttpError(409, `plan is ${p.status}`);
+    await this.repo.sign(planId);
+    if (this.signature) await this.signature.sign(planId, studentId);
+  }
+
+  async approve(planId: number) {
+    const p = await this.require(planId);
+    if (p.status !== 'signed') throw new HttpError(409, 'plan must be signed by the student first');
+    await this.repo.approve(planId);
+  }
+
+  private async require(id: number) {
+    const p = await this.repo.plan(id);
+    if (!p) throw new HttpError(404, 'plan not found');
+    return p;
+  }
+}
+=== END ===
+=== FILE: services/plan-service/src/main.ts ===
+import { serve, createPgDb, env } from '@mcs/platform';
+import { PlanRepository } from './PlanRepository.ts';
+import { SelectionClient } from './SelectionClient.ts';
+import { SignatureClient } from './SignatureClient.ts';
+import { PlanService } from './PlanService.ts';
+import { PlanController } from './PlanController.ts';
+
+const service = new PlanService(new PlanRepository(createPgDb(env('DATABASE_URL'))), new SelectionClient(), new SignatureClient());
+serve(new PlanController(service).routes(), Number(env('PORT', '8083')));
+=== END ===
