@@ -1,7 +1,8 @@
 /**
  * Узгодженість HTTP-викликів: чи є для кожного виклику між контейнерами маршрут у цільовому сервісі.
  * Факти «код – модель» описують лише структуру; ця перевірка виявляє структурно правильний код, який під час роботи дасть 404.
- *   маршрути – виклики .on('МЕТОД', '/шлях', …) у <контейнер>/src/*.ts;
+ *   маршрути – виклики .on('МЕТОД', '/шлях', …) у файлах, досяжних з <контейнер>/src/main.ts за імпортами значень
+ *     (import type не рахується): маршрут класу, який у main.ts не підключено, під час роботи не існує;
  *   виклики – callJson(база, шлях, { method }) і fetch(new URL(шлях, база), { method }); база – env('X_URL') напряму, через
  *     властивість класу або змінну (адреса з compose.yml чи значення за замовчуванням); зовнішні системи не перевіряються;
  *   шлюз – кожен префікс таблиці ['/api/…', env('X_URL')] має хоча б один маршрут у цільовому сервісі;
@@ -10,7 +11,7 @@
  * Використання: node tools/check-routes.ts [корінь]
  */
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { Node, Project, SyntaxKind, type CallExpression, type SourceFile } from 'ts-morph';
 import { isMain } from './facts.ts';
@@ -66,18 +67,36 @@ function methodOf(init: Node | undefined): string | null {
   return Node.isPropertyAssignment(p) ? literal(p.getInitializer()) : null;
 }
 
+/** Файли, які завантажуються під час запуску: main.ts і все, що досяжне з нього за відносними імпортами значень. */
+function reachable(project: Project, main: string): SourceFile[] {
+  const seen = new Set<string>(), queue = [main], out: SourceFile[] = [];
+  for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const sf = project.addSourceFileAtPathIfExists(path);
+    if (!sf) continue;
+    out.push(sf);
+    const specs = [
+      ...sf.getImportDeclarations().filter((d) => !d.isTypeOnly() && !(d.getNamedImports().length > 0 && !d.getDefaultImport() && d.getNamedImports().every((n) => n.isTypeOnly()))),
+      ...sf.getExportDeclarations().filter((d) => !d.isTypeOnly()),
+    ].map((d) => d.getModuleSpecifierValue());
+    for (const spec of specs) if (spec?.startsWith('.')) queue.push(join(dirname(path), spec));
+  }
+  return out;
+}
+
 export function checkRoutes(root: string): RouteReport {
   const services = (parseYaml(readFileSync(join(root, 'compose.yml'), 'utf8')) as { services: Record<string, { environment?: Record<string, string> }> }).services;
   const project = new Project({ skipAddingFilesFromTsConfig: true });
   const load = (dir: string): SourceFile[] => readdirSync(join(dir, 'src')).filter((x) => x.endsWith('.ts')).map((x) => project.addSourceFileAtPath(join(dir, 'src', x)));
-  const code = new Map<string, SourceFile[]>();
+  const code = new Map<string, SourceFile[]>(), running = new Map<string, SourceFile[]>();
   for (const name of Object.keys(services)) {
     const dir = [join(root, name), join(root, 'services', name)].find((d) => existsSync(join(d, 'src')));
-    if (dir) code.set(name, load(dir));
+    if (dir) { code.set(name, load(dir)); running.set(name, reachable(project, join(dir, 'src', 'main.ts'))); }
   }
 
   const routes = new Map<string, Route[]>();
-  for (const [name, files] of code) {
+  for (const [name, files] of running) {
     const list: Route[] = [];
     for (const sf of files) for (const c of sf.getDescendantsOfKind(SyntaxKind.CallExpression)) {
       const e = c.getExpression();

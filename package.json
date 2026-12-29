@@ -21,7 +21,8 @@
     "facts:model": "node tools/extract-model-facts.ts",
     "diff": "node tools/diff-facts.ts",
     "routes": "node tools/check-routes.ts .",
-    "check": "npm run typecheck && npm test && node tools/diff-facts.ts --expect-empty && node tools/check-routes.ts .",
+    "sql": "node tools/check-sql.ts .",
+    "check": "npm run typecheck && npm test && node tools/diff-facts.ts --expect-empty && node tools/check-routes.ts . && node tools/check-sql.ts .",
     "runs": "node tools/build-runs.ts . && node tools/build-runner.ts .",
     "import": "node tools/import-bundle.ts",
     "score": "node tools/score.ts .",
@@ -31,6 +32,7 @@
     "pg": "^8.13.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "^22.10.0",
     "@types/pg": "^8.11.0",
     "ts-morph": "^26.0.0",
